@@ -7,6 +7,8 @@ import { MAX_BREATH_METER, MAX_STAMINA, type MissionOutcome, type WorldState } f
 export interface HudActions {
   onSelectMission: (missionId: number, mountTierOverride: number | null) => void;
   onRetryMission: () => void;
+  onReturnToTitle: () => void;
+  onFinishScout: () => void;
   onTogglePause: () => void;
   onToggleRetro: (enabled: boolean) => void;
   onToggleChaseCam: (enabled: boolean) => void;
@@ -36,7 +38,7 @@ export class HudOverlay {
   private readonly radarCtx: CanvasRenderingContext2D;
 
   private readonly bannerEl: HTMLElement;
-  private readonly compassDirEl: HTMLElement;
+  private readonly compassLetters: HTMLElement[];
   private readonly targetArrowEl: HTMLElement;
   private readonly lookTagEl: HTMLElement;
 
@@ -66,6 +68,8 @@ export class HudOverlay {
 
   private readonly missionSelect: HTMLSelectElement;
   private readonly mountSelect: HTMLSelectElement;
+  private readonly skirmishSection: HTMLElement;
+  private readonly storySection: HTMLElement;
   private readonly retroCheck: HTMLInputElement;
   private readonly chaseCheck: HTMLInputElement;
   private readonly poly3dCheck: HTMLInputElement;
@@ -82,6 +86,9 @@ export class HudOverlay {
   private lastWingSrc = "";
   private lanceVisX = 92;
   private lanceVisY = 58;
+  private storyMode = false;
+  private scoutMode = false;
+  private readonly scoutExitBtn: HTMLButtonElement;
 
   constructor(appRoot: HTMLElement, viewportHost: HTMLElement, gameData: GameData, actions: HudActions) {
     // 1. Viewport-clipped overlays (dragon head, bottom-flush flapping wings, lance reticle, discreet compass)
@@ -89,12 +96,12 @@ export class HudOverlay {
     this.viewportOverlay.className = "vp-overlay";
     this.viewportOverlay.innerHTML = `
       <div class="hud-top">
-        <div class="hud-compass-crest">
-          <span class="hud-compass-dir">N</span>
+        <div class="hud-target-float">
           <span class="hud-target-arrow" title="Enchanted Target Arrow"></span>
           <span class="hud-look-tag"></span>
         </div>
         <div class="hud-top-actions">
+          <button class="hud-crest-btn hud-scout-exit" data-act="finish-scout" style="display:none;">End Scout</button>
           <button class="hud-crest-btn" data-act="pause" title="Pause, Missions &amp; Options (Esc · R Retro · V Chase · P 3D)">Menu</button>
         </div>
       </div>
@@ -120,9 +127,9 @@ export class HudOverlay {
       </svg>
 
       <!-- Living Dragon Head, Neck & Bottom-Flush Flapping Wings (clipped cleanly at viewport bottom!) -->
-      <img class="hud-wing hud-wing-left" src="/assets/sprites/hud/mount_0_wing_front.png" alt="" />
-      <img class="hud-wing hud-wing-right" src="/assets/sprites/hud/mount_0_wing_front.png" alt="" />
-      <img class="hud-dragon-neck" src="/assets/sprites/hud/mount_0_head_0.png" alt="" />
+      <img class="hud-wing hud-wing-left" src="./assets/sprites/hud/mount_0_wing_front.png" alt="" />
+      <img class="hud-wing hud-wing-right" src="./assets/sprites/hud/mount_0_wing_front.png" alt="" />
+      <img class="hud-dragon-neck" src="./assets/sprites/hud/mount_0_head_0.png" alt="" />
     `;
     viewportHost.appendChild(this.viewportOverlay);
 
@@ -162,6 +169,14 @@ export class HudOverlay {
       </div>
 
       <div class="console-right">
+        <!-- Sculpted 4-way Solamnic Compass Cross (exact MAIN.EXE:0x3D1E N/E/S/W light-up) -->
+        <div class="hud-compass-cross" title="Solamnic Cardinal Compass">
+          <span class="cc-n" data-cdir="0">N</span>
+          <span class="cc-w" data-cdir="3">W</span>
+          <span class="cc-plus">+</span>
+          <span class="cc-e" data-cdir="1">E</span>
+          <span class="cc-s" data-cdir="2">S</span>
+        </div>
         <div class="console-group">
           <div class="hud-stat">
             <span class="hud-stat-name">Dragon</span>
@@ -200,22 +215,31 @@ export class HudOverlay {
 
           <div class="modal-grid">
             <div class="modal-section">
-              <h3>Mission &amp; Dragon Mount</h3>
-              <label class="field-lbl">Scenario (MISSION.DAT 00–23)</label>
-              <select class="field-select hud-mission-select"></select>
-              <label class="field-lbl">Dragon Mount</label>
-              <select class="field-select hud-mount-select">
-                <option value="auto">Campaign Default (Auto by Mission)</option>
-                <option value="0">Young Bronze (Sirdar) — Lightning / Repulsion</option>
-                <option value="1">Adult Bronze — Lightning / Repulsion</option>
-                <option value="2">Young Silver — Frost Cone / Paralyze</option>
-                <option value="3">Adult Silver — Frost Cone / Paralyze</option>
-                <option value="4">Young Gold (Dolce) — Fire / Chlorine Gas</option>
-                <option value="5">Adult Gold — Fire / Chlorine Gas</option>
-              </select>
-              <div class="modal-row-btns">
-                <button class="hud-btn hud-btn-gold" data-act="load-mission">Launch Mission</button>
-                <button class="hud-btn" data-act="retry">Restart Current</button>
+              <div class="hud-skirmish-only">
+                <h3>Mission &amp; Dragon Mount</h3>
+                <label class="field-lbl">Scenario (MISSION.DAT 00–23)</label>
+                <select class="field-select hud-mission-select"></select>
+                <label class="field-lbl">Dragon Mount</label>
+                <select class="field-select hud-mount-select">
+                  <option value="auto">Campaign Default (Auto by Mission)</option>
+                  <option value="0">Young Bronze (Sirdar) — Lightning / Repulsion</option>
+                  <option value="1">Adult Bronze — Lightning / Repulsion</option>
+                  <option value="2">Young Silver — Frost Cone / Paralyze</option>
+                  <option value="3">Adult Silver — Frost Cone / Paralyze</option>
+                  <option value="4">Young Gold (Dolce) — Fire / Chlorine Gas</option>
+                  <option value="5">Adult Gold — Fire / Chlorine Gas</option>
+                </select>
+                <div class="modal-row-btns">
+                  <button class="hud-btn hud-btn-gold" data-act="load-mission">Launch Mission</button>
+                  <button class="hud-btn" data-act="retry">Restart Current</button>
+                </div>
+              </div>
+
+              <div class="hud-story-only" style="display:none;">
+                <h3>Story Campaign Sortie</h3>
+                <div class="modal-row-btns">
+                  <button class="hud-btn" data-act="retry">Restart Sortie</button>
+                </div>
               </div>
 
               <h3>Visual &amp; Camera</h3>
@@ -270,11 +294,12 @@ export class HudOverlay {
 
           <div class="modal-footer">
             <button class="hud-btn hud-btn-gold hud-btn-lg" data-act="resume">Return to Saddle (Esc)</button>
+            <button class="hud-btn" data-act="title">Title Screen</button>
           </div>
         </div>
       </div>
 
-      <!-- Mission Outcome Modal -->
+      <!-- Mission Outcome Modal (Skirmish mode) -->
       <div class="modal-backdrop hud-outcome-modal" style="display:none;">
         <div class="modal-card modal-card-sm">
           <h2 class="outcome-title">MISSION COMPLETE</h2>
@@ -282,6 +307,7 @@ export class HudOverlay {
           <div class="modal-footer">
             <button class="hud-btn hud-btn-gold" data-act="retry">Fly Again</button>
             <button class="hud-btn" data-act="open-menu">Switch Mission</button>
+            <button class="hud-btn" data-act="title">Title Screen</button>
           </div>
         </div>
       </div>
@@ -292,9 +318,10 @@ export class HudOverlay {
     this.radarCtx = this.radarCanvas.getContext("2d")!;
 
     this.bannerEl = this.consoleBar.querySelector(".hud-banner")!;
-    this.compassDirEl = this.viewportOverlay.querySelector(".hud-compass-dir")!;
+    this.compassLetters = [0, 1, 2, 3].map((d) => this.consoleBar.querySelector<HTMLElement>(`[data-cdir="${d}"]`)!);
     this.targetArrowEl = this.viewportOverlay.querySelector(".hud-target-arrow")!;
     this.lookTagEl = this.viewportOverlay.querySelector(".hud-look-tag")!;
+    this.scoutExitBtn = this.viewportOverlay.querySelector(".hud-scout-exit")!;
 
     this.dragonNeckEl = this.viewportOverlay.querySelector(".hud-dragon-neck")!;
     this.wingLeftEl = this.viewportOverlay.querySelector(".hud-wing-left")!;
@@ -322,6 +349,8 @@ export class HudOverlay {
 
     this.missionSelect = this.root.querySelector(".hud-mission-select")!;
     this.mountSelect = this.root.querySelector(".hud-mount-select")!;
+    this.skirmishSection = this.root.querySelector(".hud-skirmish-only")!;
+    this.storySection = this.root.querySelector(".hud-story-only")!;
     this.retroCheck = this.root.querySelector(".chk-retro")!;
     this.chaseCheck = this.root.querySelector(".chk-chase")!;
     this.poly3dCheck = this.root.querySelector(".chk-poly3d")!;
@@ -354,7 +383,12 @@ export class HudOverlay {
             const mv = this.mountSelect.value;
             actions.onSelectMission(Number(this.missionSelect.value), mv === "auto" ? null : Number(mv));
           } else if (act === "retry") actions.onRetryMission();
-          else if (act === "open-menu") {
+          else if (act === "title") {
+            this.outcomeModal.style.display = "none";
+            actions.onReturnToTitle();
+          } else if (act === "finish-scout") {
+            actions.onFinishScout();
+          } else if (act === "open-menu") {
             this.outcomeModal.style.display = "none";
             actions.onTogglePause();
           }
@@ -383,18 +417,26 @@ export class HudOverlay {
     poly3d: boolean;
     paused: boolean;
     track: number;
+    storyMode: boolean;
+    scoutMode: boolean;
+    inMenuScreen: boolean;
   }): void {
+    this.storyMode = opts.storyMode;
+    this.scoutMode = opts.scoutMode;
+    this.skirmishSection.style.display = opts.storyMode ? "none" : "block";
+    this.storySection.style.display = opts.storyMode ? "block" : "none";
     this.missionSelect.value = String(opts.missionId);
     this.retroCheck.checked = opts.retro;
     this.chaseCheck.checked = opts.chase;
     this.poly3dCheck.checked = opts.poly3d;
     this.trackSelect.value = String(opts.track);
-    this.viewportOverlay.style.display = opts.retro ? "none" : "block";
-    this.consoleBar.style.display = opts.retro ? "none" : "flex";
+    this.scoutExitBtn.style.display = opts.scoutMode ? "inline-block" : "none";
+    const hideFlightHud = opts.retro || opts.inMenuScreen;
+    this.viewportOverlay.style.display = hideFlightHud ? "none" : "block";
+    this.consoleBar.style.display = hideFlightHud ? "none" : "flex";
     const corner = this.root.querySelector<HTMLElement>(".retro-corner-bar");
-    if (corner) corner.style.display = opts.retro ? "flex" : "none";
-    this.pauseModal.style.display = opts.paused ? "flex" : "none";
-    // Notify Three.js renderer so canvas matches the updated viewportHost height!
+    if (corner) corner.style.display = opts.retro && !opts.inMenuScreen ? "flex" : "none";
+    this.pauseModal.style.display = opts.paused && !opts.inMenuScreen ? "flex" : "none";
     window.dispatchEvent(new Event("resize"));
   }
 
@@ -406,10 +448,13 @@ export class HudOverlay {
   update(world: WorldState, retroMode: boolean, chaseCam: boolean): void {
     if (world.outcome !== this.lastOutcome) {
       this.lastOutcome = world.outcome;
-      if (world.outcome !== "playing") {
-        this.showOutcome(world);
-      } else {
-        this.outcomeModal.style.display = "none";
+      // In Story mode, CampaignScreens handles full debriefing / death screens!
+      if (!this.storyMode && !this.scoutMode) {
+        if (world.outcome !== "playing") {
+          this.showOutcome(world);
+        } else {
+          this.outcomeModal.style.display = "none";
+        }
       }
     }
 
@@ -417,32 +462,41 @@ export class HudOverlay {
 
     const player = world.entities[0];
 
-    // Cardinal compass rose (N / NE / E / SE / S / SW / W / NW)
-    const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-    const dirLabel = dirs[Math.round((player.yaw / 65536) * 8) & 7];
-    this.compassDirEl.textContent = dirLabel;
+    // Exact MAIN.EXE:0x3D34 4-way sculpted compass cross: ((yaw + 0x2000) >> 14) & 3 -> 0=N, 1=E, 2=S, 3=W
+    const cardIdx = (((player.yaw + 0x2000) & 0xffff) >>> 14) & 3;
+    for (let d = 0; d < 4; d++) {
+      this.compassLetters[d]?.classList.toggle("cc-lit", d === cardIdx);
+    }
 
-    const lookLabels: Record<number, string> = { 0: "", 0x4000: "Right", 0x8000: "Rear", 0xc000: "Left" };
+    const lookLabels: Record<number, string> = { 0: "", 0x4000: "Looking Right", 0x8000: "Looking Rear", 0xc000: "Looking Left" };
     this.lookTagEl.textContent = lookLabels[world.lookDir] ?? "";
     this.lookTagEl.style.display = world.lookDir === 0 ? "none" : "inline";
 
-    // Enchanted Target Direction Arrow (symbolic arrow only, no technical telemetry)
+    // Enchanted Target Direction Indicator (MAIN.EXE:0x2080 — glows when enemy is off-center, hides when dead ahead)
     const nearSlot = findNearestEnemy(world, player);
-    if (nearSlot >= 0) {
+    if (nearSlot >= 0 && world.lookDir === 0) {
       const tgt = world.entities[nearSlot];
       const bearing = atan2Bam16(tgt.x - player.x, tgt.z - player.z);
       const rel = toI16(bearing - player.yaw);
-      const arrow =
-        Math.abs(rel) < 0x1800
-          ? "▲"
-          : rel > 0x6800 || rel < -0x6800
-            ? "▼"
-            : rel > 0
-              ? "▶"
-              : "◀";
-      const alt = tgt.y > player.y + 100 ? " ↟" : tgt.y < player.y - 100 ? " ↡" : "";
-      this.targetArrowEl.textContent = `${arrow}${alt}`;
-      this.targetArrowEl.style.display = "inline";
+      const dy = tgt.y - player.y;
+      const horizCentered = Math.abs(rel) < 0x1200;
+      const vertCentered = Math.abs(dy) < 120;
+      if (horizCentered && vertCentered) {
+        this.targetArrowEl.style.display = "none";
+      } else {
+        let sym = "▲";
+        if (Math.abs(rel) > 0x6000) sym = "▼";
+        else if (rel > 0x1200 && dy > 120) sym = "◥";
+        else if (rel > 0x1200 && dy < -120) sym = "◢";
+        else if (rel < -0x1200 && dy > 120) sym = "◤";
+        else if (rel < -0x1200 && dy < -120) sym = "◣";
+        else if (rel > 0x1200) sym = "▶";
+        else if (rel < -0x1200) sym = "◀";
+        else if (dy > 120) sym = "▲";
+        else sym = "▼";
+        this.targetArrowEl.textContent = sym;
+        this.targetArrowEl.style.display = "inline-block";
+      }
     } else {
       this.targetArrowEl.style.display = "none";
     }
@@ -479,7 +533,7 @@ export class HudOverlay {
         headPart = "head_1";
       }
 
-      const headSrc = `/assets/sprites/hud/mount_${mountIdx}_${headPart}.png`;
+      const headSrc = `./assets/sprites/hud/mount_${mountIdx}_${headPart}.png`;
       if (headSrc !== this.lastHeadSrc) {
         this.lastHeadSrc = headSrc;
         this.dragonNeckEl.src = headSrc;
@@ -490,7 +544,7 @@ export class HudOverlay {
       this.dragonNeckEl.style.transform = `translateX(-50%) translateY(${bob * 3}px) scaleX(${sx}) rotate(${(tiltDeg * sx).toFixed(1)}deg)`;
 
       // Front-view bottom-left & bottom-right flapping wingtips (MAIN.EXE:0x7D57..0x7D95)
-      const wingSrc = `/assets/sprites/hud/mount_${mountIdx}_wing_front.png`;
+      const wingSrc = `./assets/sprites/hud/mount_${mountIdx}_wing_front.png`;
       if (wingSrc !== this.lastWingSrc) {
         this.lastWingSrc = wingSrc;
         this.wingLeftEl.src = wingSrc;
@@ -509,7 +563,7 @@ export class HudOverlay {
       // Looking Right (F2) or Left (F4): show full flapping side wing!
       this.wingLeftEl.style.display = "none";
       this.wingRightEl.style.display = "none";
-      const sideSrc = `/assets/sprites/hud/mount_${mountIdx}_wing_side.png`;
+      const sideSrc = `./assets/sprites/hud/mount_${mountIdx}_wing_side.png`;
       if (sideSrc !== this.lastHeadSrc) {
         this.lastHeadSrc = sideSrc;
         this.dragonNeckEl.src = sideSrc;
@@ -521,7 +575,7 @@ export class HudOverlay {
       // Looking Rear (F3): show dragon tail!
       this.wingLeftEl.style.display = "none";
       this.wingRightEl.style.display = "none";
-      const tailSrc = `/assets/sprites/hud/mount_${mountIdx}_tail.png`;
+      const tailSrc = `./assets/sprites/hud/mount_${mountIdx}_tail.png`;
       if (tailSrc !== this.lastHeadSrc) {
         this.lastHeadSrc = tailSrc;
         this.dragonNeckEl.src = tailSrc;

@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
+import campaignJson from "../../../public/assets/campaign.json";
 import gameDataJson from "../../../public/assets/game_data.json";
-import type { GameData } from "../../assets/types";
+import type { CampaignData, GameData } from "../../assets/types";
+import {
+  acceptOrderInvitation,
+  createNewKnight,
+  getPendingOrderInvitation,
+  resolveMissionFailure,
+  resolveMissionVictory,
+} from "../../campaign/CampaignState";
 import { checkStructureCollision } from "../collision";
 import {
   applyQueuedLanceHit,
@@ -273,5 +281,74 @@ describe("DragonStrike Exact DOS 36.413 Hz Simulation", () => {
     expect(seenMsgs.has("PREPARE YOURSELF")).toBe(true);
     expect(seenMsgs.has("BEGIN MISSION")).toBe(true);
     expect(octantDist3d(100, 0, 0)).toBe(100);
+  });
+
+  it("drives the full MAIN.EXE Story Campaign state machine (Crown, Sword & Rose branches, promotions, awards, endings)", () => {
+    const campaign = campaignJson as unknown as CampaignData;
+    expect(campaign.official_titles[1]).toBe("Snow Blind");
+    expect(campaign.official_titles[22]).toBe("Neraka Falls");
+    expect(campaign.ranks.length).toBe(32);
+
+    // 1. Crown Path: M01..M03 -> decline Sword -> M04 -> M06 (skips M05!) -> M07 -> M09 (skips M08!) -> M10 Adult Bronze -> M14 Crown Ending!
+    let crown = createNewKnight("Sir Sturm", "Sirdar");
+    expect(crown.missionId).toBe(1);
+    expect(crown.order).toBe(0);
+    for (const expectedMid of [1, 2, 3, 4, 6, 7, 9, 10, 11, 12, 13, 14]) {
+      expect(crown.missionId).toBe(expectedMid);
+      if (expectedMid === 4) {
+        const inv = getPendingOrderInvitation(crown, campaign);
+        expect(inv?.targetOrder).toBe(1); // Sword invitation before M04!
+      }
+      const res = resolveMissionVictory(crown, gameData, campaign, 2, crown.ointments);
+      crown = res.nextSave;
+      if (expectedMid === 9) {
+        expect(res.mountUpgrade?.newTier).toBe(1); // Adult Bronze before M10!
+      }
+      if (expectedMid === 14) {
+        expect(res.campaignEnding?.order).toBe("crown");
+      }
+    }
+    expect(crown.completedEnding).toBe("crown");
+    expect(crown.rankIdx).toBeGreaterThan(0);
+
+    // 2. Rose Path: M01..M03 -> accept Sword (M05 + Young Silver) -> M06 -> accept Rose (M08 + Young Gold) -> M17 Adult Gold -> M22 Rose Ending!
+    let rose = createNewKnight("Sir Huma", "Sirdar");
+    for (const mid of [1, 2, 3]) {
+      rose = resolveMissionVictory(rose, gameData, campaign, 2, rose.ointments).nextSave;
+      expect(rose.missionId).toBe(mid + 1);
+    }
+    const swordInv = getPendingOrderInvitation(rose, campaign)!;
+    expect(swordInv.targetOrder).toBe(1);
+    rose = acceptOrderInvitation(rose, swordInv, gameData, "Silvara");
+    expect(rose.missionId).toBe(5); // Sword Quest
+    expect(rose.mountTier).toBe(2); // Young Silver
+
+    rose = resolveMissionVictory(rose, gameData, campaign, 4, rose.ointments).nextSave;
+    expect(rose.missionId).toBe(6);
+    rose = resolveMissionVictory(rose, gameData, campaign, 5, rose.ointments).nextSave;
+    expect(rose.missionId).toBe(7);
+
+    const roseInv = getPendingOrderInvitation(rose, campaign)!;
+    expect(roseInv.targetOrder).toBe(2);
+    rose = acceptOrderInvitation(rose, roseInv, gameData, "Dolce");
+    expect(rose.missionId).toBe(8); // Rose Quest
+    expect(rose.mountTier).toBe(4); // Young Gold
+
+    for (const expectedMid of [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]) {
+      expect(rose.missionId).toBe(expectedMid);
+      const res = resolveMissionVictory(rose, gameData, campaign, 3, rose.ointments);
+      rose = res.nextSave;
+      if (expectedMid === 16) {
+        expect(res.mountUpgrade?.newTier).toBe(5); // Adult Gold before M17!
+      }
+      if (expectedMid === 22) {
+        expect(res.campaignEnding?.order).toBe("rose");
+      }
+    }
+    expect(rose.completedEnding).toBe("rose");
+
+    // 3. Failure debriefing text resolves cleanly
+    const fail = resolveMissionFailure(1, campaign, "crashed_land");
+    expect(fail.failureText.length).toBeGreaterThan(10);
   });
 });

@@ -104,32 +104,57 @@ body,
   justify-content: center;
 }
 
-.hud-compass-crest {
+.hud-target-float {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: linear-gradient(180deg, rgba(28, 20, 14, 0.8), rgba(16, 11, 8, 0.86));
-  border: 1.5px solid #9f7c3b;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
-  border-radius: 20px;
-  padding: 3px 16px;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: #f0d084;
 }
 
 .hud-target-arrow {
-  color: #ff9c54;
-  text-shadow: 0 0 6px rgba(255, 120, 40, 0.7);
-  font-size: 14px;
+  color: #ffd86b;
+  text-shadow: 0 0 10px rgba(255, 190, 60, 0.85), 0 2px 4px rgba(0, 0, 0, 0.9);
+  font-size: 20px;
+  line-height: 1;
 }
 
 .hud-look-tag {
+  background: rgba(20, 14, 10, 0.72);
+  border: 1px solid rgba(176, 138, 66, 0.55);
+  border-radius: 12px;
+  padding: 2px 12px;
   font-size: 11px;
   font-style: italic;
-  color: #d6c094;
-  letter-spacing: 0.06em;
+  color: #e6cfa0;
+  letter-spacing: 0.08em;
+}
+
+/* Sculpted 4-way Solamnic Compass Cross (exact MAIN.EXE:0x3D1E N / W + E / S) */
+.hud-compass-cross {
+  display: grid;
+  grid-template-columns: 20px 20px 20px;
+  grid-template-rows: 20px 20px 20px;
+  align-items: center;
+  justify-items: center;
+  padding: 6px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #342a21, #19130e 72%, #110d09);
+  border: 2px solid #8c6c34;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.85), 0 3px 10px rgba(0, 0, 0, 0.65);
+  font-size: 13px;
+  font-weight: 700;
+  color: #6b5b44;
+  flex-shrink: 0;
+}
+
+.hud-compass-cross .cc-n { grid-column: 2; grid-row: 1; }
+.hud-compass-cross .cc-w { grid-column: 1; grid-row: 2; }
+.hud-compass-cross .cc-plus { grid-column: 2; grid-row: 2; color: #7e663d; font-size: 14px; }
+.hud-compass-cross .cc-e { grid-column: 3; grid-row: 2; }
+.hud-compass-cross .cc-s { grid-column: 2; grid-row: 3; }
+
+.hud-compass-cross .cc-lit {
+  color: #ffe896;
+  text-shadow: 0 0 8px rgba(255, 210, 80, 0.95), 0 0 2px #ffffff;
 }
 
 .hud-top-actions {
@@ -572,4 +597,406 @@ input[type="range"] {
   font-size: 14px;
   line-height: 1.5;
   margin: 14px 0 6px;
+}
+
+/* ============================================================================
+ * Campaign, Title Screen, Briefing, Map of Krynn, Victory & Defeat Overlays
+ * ============================================================================ */
+.campaign-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: radial-gradient(circle at 50% 20%, rgba(36, 24, 15, 0.94), rgba(10, 8, 6, 0.98));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  overflow-y: auto;
+  pointer-events: auto;
+}
+
+.camp-shell {
+  width: min(980px, 96vw);
+  max-height: 94vh;
+  overflow-y: auto;
+  background: linear-gradient(180deg, #241b13 0%, #15100b 100%);
+  border: 2px solid #ad863e;
+  border-radius: 8px;
+  padding: 20px 24px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(245, 214, 140, 0.25);
+}
+
+.camp-title-shell {
+  width: min(920px, 96vw);
+}
+
+.camp-hero {
+  position: relative;
+  border: 2px solid #8f6d30;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #080608;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-height: 280px;
+}
+
+.camp-hero-tall {
+  max-height: 440px;
+}
+
+.camp-hero-tall .camp-hero-img {
+  max-height: 440px;
+  object-fit: contain;
+}
+
+.camp-hero-img {
+  width: 100%;
+  max-height: 280px;
+  object-fit: cover;
+  image-rendering: pixelated;
+  display: block;
+  opacity: 0.88;
+}
+
+.camp-hero-caption {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 12px 18px;
+  background: linear-gradient(180deg, transparent 0%, rgba(12, 8, 5, 0.92) 75%);
+  text-align: center;
+}
+
+.camp-hero-caption h1 {
+  margin: 0;
+  color: #f4d382;
+  letter-spacing: 0.16em;
+  font-size: 26px;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+}
+
+.camp-hero-caption p {
+  margin: 4px 0 0;
+  color: #d6c298;
+  font-size: 13px;
+  font-style: italic;
+}
+
+/* Two prominent primary mode selectors (Story vs Mission Select) */
+.camp-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.camp-mode-btn {
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  padding: 14px 18px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #271d14, #18120c);
+  border: 1.5px solid #7c5e2a;
+  color: #e2d0a8;
+  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.camp-mode-btn:hover {
+  border-color: #d6ae5a;
+}
+
+.camp-mode-btn.active {
+  background: linear-gradient(180deg, #4b3519, #2a1d0d);
+  border: 2px solid #f0cc74;
+  box-shadow: 0 0 18px rgba(224, 176, 72, 0.25);
+}
+
+.camp-mode-title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f6d98a;
+}
+
+.camp-mode-sub {
+  font-size: 12px;
+  color: #c8b690;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.camp-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 16px;
+}
+
+.camp-box {
+  background: rgba(14, 10, 7, 0.72);
+  border: 1px solid rgba(176, 136, 62, 0.45);
+  border-radius: 6px;
+  padding: 16px;
+}
+
+.camp-box h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ecc66e;
+}
+
+.camp-desc {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #d4c3a0;
+}
+
+.camp-full-btn {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.camp-save-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.camp-save-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(30, 22, 14, 0.85);
+  border: 1px solid rgba(168, 128, 56, 0.4);
+  border-radius: 5px;
+  padding: 8px 10px;
+}
+
+.camp-save-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f4d68c;
+}
+
+.camp-save-meta {
+  font-size: 11.5px;
+  color: #c4b28e;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.camp-save-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.camp-empty {
+  font-size: 13px;
+  font-style: italic;
+  color: #a99878;
+  padding: 14px 4px;
+}
+
+.camp-skirmish-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 14px;
+  margin-bottom: 10px;
+}
+
+.camp-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1.5px solid rgba(196, 154, 72, 0.4);
+  padding-bottom: 10px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.camp-header h2 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: 0.1em;
+  color: #f4d280;
+}
+
+.camp-badge {
+  font-size: 12.5px;
+  font-style: italic;
+  color: #cbb68e;
+}
+
+.camp-brief-grid {
+  display: grid;
+  grid-template-columns: 340px 1fr;
+  gap: 18px;
+}
+
+.camp-art-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.camp-painting {
+  width: 100%;
+  aspect-ratio: 320 / 200;
+  object-fit: contain;
+  image-rendering: pixelated;
+  background: #090707;
+  border: 2px solid #967336;
+  border-radius: 4px;
+}
+
+.camp-krynn-wrap {
+  position: relative;
+  border: 2px solid #8a6a30;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #0c1218;
+}
+
+.camp-krynn-img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 320 / 200;
+  image-rendering: pixelated;
+}
+
+.camp-krynn-pin {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(255, 70, 50, 0.9);
+  border: 2px solid #fff2a8;
+  box-shadow: 0 0 12px #ff5030, 0 0 4px #ffffff;
+  animation: krynnPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes krynnPulse {
+  0%, 100% { transform: translate(-50%, -50%) scale(1); }
+  50% { transform: translate(-50%, -50%) scale(1.35); }
+}
+
+.camp-krynn-lbl {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(12, 9, 6, 0.8);
+  color: #e8cf94;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-align: center;
+  padding: 3px 6px;
+}
+
+.camp-text-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.camp-scroll-text {
+  margin: 0;
+  padding: 14px 16px;
+  background: linear-gradient(180deg, #17120c, #110d09);
+  border: 1px solid rgba(182, 142, 66, 0.45);
+  border-radius: 5px;
+  color: #f0e0bc;
+  font-family: Georgia, "Palatino Linotype", serif;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  max-height: 310px;
+  overflow-y: auto;
+}
+
+.camp-dossier {
+  background: rgba(26, 19, 13, 0.85);
+  border: 1px solid rgba(164, 126, 54, 0.35);
+  border-radius: 5px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #d6c4a0;
+}
+
+.camp-dossier b {
+  color: #f0ce7c;
+}
+
+.camp-victory-stack {
+  max-height: 410px;
+  overflow-y: auto;
+}
+
+.camp-event-block {
+  border-radius: 5px;
+  padding: 10px 12px;
+  background: rgba(18, 13, 9, 0.8);
+  border: 1px solid rgba(164, 126, 54, 0.35);
+}
+
+.camp-event-block h4 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f2cf78;
+}
+
+.camp-event-block p {
+  margin: 0;
+  font-size: 13.5px;
+  color: #f0e2c0;
+}
+
+.camp-event-gold {
+  border-color: #d4a644;
+  background: linear-gradient(180deg, rgba(64, 46, 18, 0.6), rgba(26, 18, 9, 0.85));
+}
+
+.camp-event-ending {
+  border: 2px solid #f4cf6e;
+  background: linear-gradient(180deg, rgba(84, 58, 20, 0.72), rgba(32, 20, 9, 0.92));
+}
+
+.camp-actions-row {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(196, 154, 72, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 780px) {
+  .camp-mode-tabs,
+  .camp-two-col,
+  .camp-skirmish-grid,
+  .camp-brief-grid {
+    grid-template-columns: 1fr;
+  }
 }

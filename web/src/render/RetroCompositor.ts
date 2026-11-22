@@ -233,35 +233,49 @@ export class RetroCompositor {
   private drawTelemetry(ctx: CanvasRenderingContext2D, world: WorldState): void {
     const player = world.entities[0];
 
-    // Top status message strip (classic DOS message bar)
+    // 1. Classic status message bar in SCREEN.CMP's carved center slot (x=78..242, y=126..135)
     if (world.statusMsgText) {
-      ctx.fillStyle = "rgba(0,0,0,0.75)";
-      ctx.fillRect(54, 7, 212, 13);
       ctx.fillStyle = "#ffe066";
-      ctx.font = "bold 9px monospace";
+      ctx.font = "bold 8px monospace";
       ctx.textAlign = "center";
-      ctx.fillText(world.statusMsgText.slice(0, 32), 160, 17);
+      ctx.fillText(world.statusMsgText.slice(0, 24), 160, 134);
     }
 
-    // Crystal Ball Radar (bottom center, centered at 160, 162, radius 23)
-    const cx = 160;
-    const cy = 162;
-    const rad = 22;
+    // 2. Sculpted N/E/S/W Compass Light-Up (exact MAIN.EXE:0x3D1E coordinates on SCREEN.CMP top-right!)
+    const cardIdx = (((player.yaw + 0x2000) & 0xffff) >>> 14) & 3;
+    const cardPos: [number, number, string][] = [
+      [299, 10, "N"],
+      [311, 18, "E"],
+      [299, 27, "S"],
+      [287, 18, "W"],
+    ];
+    const [cxCard, cyCard, chCard] = cardPos[cardIdx];
+    ctx.font = "bold 9px serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffe880";
+    ctx.fillText(chCard, cxCard, cyCard);
+
+    // 3. Right-hand vertical Altitude Column (x=284..312, y=34..122 on SCREEN.CMP)
+    const altRatio = Math.max(0, Math.min(1, player.y / 6500));
+    const altY = Math.round(120 - altRatio * 84);
+    ctx.fillStyle = "#e89830";
+    ctx.fillRect(291, altY - 2, 14, 3);
+    ctx.fillStyle = "#ffe080";
+    ctx.fillRect(295, altY - 4, 6, 2);
+
+    // 4. Bottom-left Crystal Ball Radar (aligned to SCREEN.CMP's carved sphere at cx=45, cy=167, r=36!)
+    const cx = 45;
+    const cy = 167;
+    const rad = 34;
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-    ctx.fillStyle = "#081424";
-    ctx.fill();
-    ctx.strokeStyle = "#4888c8";
-    ctx.lineWidth = 1;
-    ctx.stroke();
     ctx.clip();
 
     // Player dot at center
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(cx - 1, cy - 1, 2, 2);
 
-    // Other entities rotated relative to player heading
     const yawRad = player.yaw * BAM16_TO_RAD;
     const cosY = Math.cos(yawRad);
     const sinY = Math.sin(yawRad);
@@ -272,51 +286,30 @@ export class RetroCompositor {
       if (e.active === 0) continue;
       const dx = e.x - player.x;
       const dz = e.z - player.z;
-      // Rotate into player's forward-up radar frame (+X right, +Z up)
       const rx = (dx * cosY - dz * sinY) / range;
       const ry = (dx * sinY + dz * cosY) / range;
-      const px = cx + Math.max(-1, Math.min(1, rx)) * (rad - 3);
-      const py = cy - Math.max(-1, Math.min(1, ry)) * (rad - 3);
-      ctx.fillStyle = e.typeId >= 60 ? "#c8b478" : e.typeId < 3 ? "#55ff66" : "#ff4444";
-      ctx.fillRect(Math.round(px) - 1, Math.round(py) - 1, 2, 2);
+      const mag = Math.hypot(rx, ry);
+      const sc = mag > 0.9 ? 0.9 / mag : 1;
+      const px = cx + rx * sc * (rad - 3);
+      const py = cy - ry * sc * (rad - 3);
+      ctx.fillStyle = e.typeId >= 60 ? "#e0c070" : e.typeId < 3 ? "#55ff66" : "#ff4444";
+      ctx.fillRect(Math.round(px) - 1, Math.round(py) - 1, 3, 3);
     }
     ctx.restore();
 
-    // Left gauges: Rider HP, Mount HP, Ointments
-    const drawBar = (x: number, y: number, w: number, h: number, ratio: number, col: string) => {
-      ctx.fillStyle = "#161616";
-      ctx.fillRect(x, y, w, h);
+    // 5. Exact SCREEN.CMP marble gauge bars (BREATH / POWER / SPEED / DRAGON / RIDER)
+    const fillBar = (x: number, y: number, w: number, h: number, ratio: number, col: string) => {
+      const fw = Math.round(w * Math.max(0, Math.min(1, ratio)));
+      if (fw <= 0) return;
       ctx.fillStyle = col;
-      ctx.fillRect(x, y, Math.round(w * Math.max(0, Math.min(1, ratio))), h);
+      ctx.fillRect(x, y, fw, h);
     };
 
-    ctx.font = "8px monospace";
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#e6d8a8";
-    ctx.fillText(`RDR ${world.riderHp}`, 14, 146);
-    drawBar(14, 149, 52, 5, world.riderHp / Math.max(1, world.riderMaxHp), "#e65050");
-
-    ctx.fillText(`MNT ${player.hp}`, 14, 166);
-    drawBar(14, 169, 52, 5, player.hp / Math.max(1, player.maxHp), "#44cc66");
-
-    ctx.fillText(`OINT ${world.ointments}`, 14, 186);
-
-    // Right gauges: Speed, Stamina, Breath, Heading
-    ctx.fillText(`SPD ${Math.round((player.speed / Math.max(1, player.maxSpeed)) * 100)}%`, 250, 146);
-    drawBar(250, 149, 56, 5, player.speed / Math.max(1, player.maxSpeed), "#44aaff");
-
-    ctx.fillText("STAM", 250, 166);
-    drawBar(250, 169, 56, 5, world.stamina / MAX_STAMINA, world.fatigueFlag ? "#ff4444" : "#f0c040");
-
-    ctx.fillText("BRTH", 250, 186);
-    drawBar(250, 189, 56, 5, player.breathMeter / MAX_BREATH_METER, "#aa66ff");
-
-    // Compass heading label
-    const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-    const dirIdx = Math.round((player.yaw / 65536) * 8) & 7;
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#f0d070";
-    ctx.fillText(`${dirs[dirIdx]}  AGL ${player.agl}`, 160, 134);
+    fillBar(153, 144, 46, 7, player.breathMeter / MAX_BREATH_METER, "#b068ff"); // BREATH
+    fillBar(153, 160, 46, 7, world.stamina / MAX_STAMINA, world.fatigueFlag ? "#e03030" : "#e8b030"); // POWER
+    fillBar(153, 176, 46, 7, player.speed / Math.max(1, player.maxSpeed), "#4499ee"); // SPEED
+    fillBar(288, 144, 24, 7, player.hp / Math.max(1, player.maxHp), "#44cc55"); // DRAGON
+    fillBar(288, 160, 24, 7, world.riderHp / Math.max(1, world.riderMaxHp), "#e04848"); // RIDER
   }
 
   dispose(): void {

@@ -110,3 +110,23 @@ export interface ModelsBundle {
   species_recolors: number[][];
   models: Record<string, RawModelData>;
 }
+
+export interface CampaignData {
+  official_titles: string[];
+  brief_letters: string[];
+  df_records: string[];
+  game_records: string[];
+  ranks: string[];
+  rank_idx_table: number[];
+  promo: {
+    crown: number[];
+    sword: number[];
+    rose: number[];
+  };
+  awards: {
+    crown: number[];
+    sword: number[];
+    rose: number[];
+  };
+  award_masks: number[];
+}

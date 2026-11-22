@@ -31,6 +31,7 @@ export class MidiPlayer {
   private volume = 0.35;
   private muted = false;
   private pendingTrack: number | null = null;
+  private lastAssets: AssetSource | null = null;
   private readonly midiCache = new Map<number, { notes: ScheduledNote[]; duration: number }>();
 
   getAudioContext(): AudioContext {
@@ -52,14 +53,20 @@ export class MidiPlayer {
   }
 
   unlock(assets?: AssetSource): void {
+    if (assets) this.lastAssets = assets;
     const ctx = this.getAudioContext();
+    const startPending = () => {
+      const src = assets ?? this.lastAssets;
+      if (this.pendingTrack !== null && src && ctx.state === "running") {
+        const t = this.pendingTrack;
+        this.pendingTrack = null;
+        void this.playTrack(src, t);
+      }
+    };
     if (ctx.state === "suspended") {
-      void ctx.resume();
-    }
-    if (this.pendingTrack !== null && assets) {
-      const t = this.pendingTrack;
-      this.pendingTrack = null;
-      void this.playTrack(assets, t);
+      void ctx.resume().then(startPending).catch(() => {});
+    } else {
+      startPending();
     }
   }
 
@@ -90,11 +97,20 @@ export class MidiPlayer {
   }
 
   async playTrack(assets: AssetSource, tuneIndex: number): Promise<void> {
+    this.lastAssets = assets;
     if (this.playing && this.currentTrack === tuneIndex) return;
     const ctx = this.getAudioContext();
     if (ctx.state === "suspended") {
       this.pendingTrack = tuneIndex;
-      return;
+      try {
+        await ctx.resume();
+      } catch {
+        return;
+      }
+      if ((ctx.state as string) !== "running") return;
+      // Another track may have superseded this one while resuming
+      if (this.pendingTrack !== null && this.pendingTrack !== tuneIndex) return;
+      this.pendingTrack = null;
     }
 
     let parsed = this.midiCache.get(tuneIndex);

@@ -1,5 +1,5 @@
 import type * as THREE from "three";
-import type { GameData, ModelsBundle } from "./types";
+import type { CampaignData, GameData, ModelsBundle } from "./types";
 
 /**
  * Clean abstraction for loading DragonStrike game assets.
@@ -9,6 +9,7 @@ import type { GameData, ModelsBundle } from "./types";
 export interface AssetSource {
   loadGameData(): Promise<GameData>;
   loadModels(): Promise<ModelsBundle>;
+  loadCampaignData(): Promise<CampaignData>;
   loadTexture(relPath: string): Promise<THREE.Texture>;
   loadImage(relPath: string): Promise<HTMLImageElement>;
   loadMidi(tuneIndex: number): Promise<ArrayBuffer>;

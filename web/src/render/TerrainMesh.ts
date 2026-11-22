@@ -71,12 +71,15 @@ export class TerrainMesh {
 
       let shade = table[d + 64] ?? 0;
       if (addFacetRelief) {
-        // Slightly widen dynamic range across the 16-step TERRAIN.COL ramp for unmistakable faceted contrast
-        shade = Math.max(-8, Math.min(7, Math.round(shade * 1.15)));
+        // Widen slightly within the authentic [-7..+7] VGA ramp so dark facets stay deep brown
+        // and NEVER underflow into TERRAIN.COL band-0 slot 0 (which is pure red [207,24,0] in Theme 0!)
+        shade = Math.max(-7, Math.min(7, Math.round(shade * 1.15)));
+      } else {
+        shade = Math.max(-7, Math.min(7, shade));
       }
 
       const band = maxH <= 0x0800 ? 8 : maxH <= 0x0c00 ? 24 : 40;
-      const idx = Math.max(0, Math.min(themeLinear.length - 1, band + shade));
+      const idx = Math.max(1, Math.min(themeLinear.length - 1, band + shade));
       return themeLinear[idx];
     };
 

@@ -23,11 +23,13 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from build_mission_flow import OFFICIAL_TITLES_BY_MISSION, load_main_tables  # noqa: E402
 from extract_audio import parse_mus_and_export_midi, parse_westwood_snd  # noqa: E402
-from extract_cmp import decompress_cmp, load_palettes  # noqa: E402
+from extract_cmp import build_intro_palette, decompress_cmp, load_palettes, palette_for_file  # noqa: E402
 from extract_missions import load_terrain_themes, parse_missions  # noqa: E402
 from extract_models import DRAGON_SPECIES, parse_model  # noqa: E402
 from extract_palettes import MISSION_TERRAIN_THEMES  # noqa: E402
+from extract_text import extract_file as extract_text_file, load_digram_table  # noqa: E402
 
 
 def load_exe_image(path: Path) -> bytes:
@@ -79,6 +81,10 @@ def export_game_data(data_dir: Path, main_img: bytes, math_img: bytes, vga_img: 
     krynn_h = bytes(b & 0x3F for b in krynn_pixels)
 
     missions, _ = parse_missions(data_dir / "MISSION.DAT")
+    for m in missions:
+        mid = m["mission_id"]
+        if mid in OFFICIAL_TITLES_BY_MISSION:
+            m["name"] = OFFICIAL_TITLES_BY_MISSION[mid]
 
     # VGA.EXE slope-to-shade table (129 int16 words centered at 0x1DDE, plus 129 raw signed bytes)
     vga_shade_words = [struct.unpack_from("<h", vga_img, 0x1DDE + d * 2)[0] for d in range(-64, 65)]
@@ -391,6 +397,50 @@ def export_audio(data_dir: Path, out_dir: Path) -> list[str]:
     return exported
 
 
+def export_campaign_data(data_dir: Path, out_dir: Path, main_img: bytes) -> tuple[dict, int]:
+    """Export campaign.json (DF.TXT, GAME.TXT, ranks, promotions, awards) and screen/briefing PNGs."""
+    tables = load_main_tables(data_dir / "MAIN.EXE")
+    primary, secondary = load_digram_table(data_dir / "MAIN.EXE")
+    df_data = extract_text_file(data_dir / "DF.TXT", primary, secondary)
+    game_data_txt = extract_text_file(data_dir / "GAME.TXT", primary, secondary)
+
+    brief_letters = [chr(b) for b in main_img[0x0194 : 0x0194 + 24]]
+
+    campaign = {
+        "official_titles": [OFFICIAL_TITLES_BY_MISSION.get(i, f"Mission {i:02d}") for i in range(24)],
+        "brief_letters": brief_letters,
+        "df_records": [r["text"] for r in df_data["records"]],
+        "game_records": [r["text"] for r in game_data_txt["records"]],
+        "ranks": tables["ranks"],
+        "rank_idx_table": tables["rank_idx_table"],
+        "promo": tables["promo"],
+        "awards": tables["awards"],
+        "award_masks": tables["award_masks"],
+    }
+
+    screens_dir = out_dir / "screens"
+    screens_dir.mkdir(parents=True, exist_ok=True)
+    palettes = load_palettes(data_dir / "PAL.CMP")
+    intro_palette = build_intro_palette(palettes[0])
+
+    screen_names = ["TITLESN.CMP", "KRYNN.CMP", "DIEOTTK.CMP"] + [
+        f"BRIEF{chr(c)}.CMP" for c in range(ord("A"), ord("U") + 1)
+    ]
+    exported_screens = 0
+    for fname in screen_names:
+        src = data_dir / fname
+        if not src.exists():
+            continue
+        pix, _, _ = decompress_cmp(src.read_bytes())
+        pal_idx, _ = palette_for_file(fname)
+        im = Image.frombytes("P", (320, 200), pix)
+        im.putpalette(intro_palette if pal_idx == -1 else palettes[pal_idx])
+        im.convert("RGB").save(screens_dir / f"{src.stem}.png", optimize=True)
+        exported_screens += 1
+
+    return campaign, exported_screens
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Export DragonStrike DOS data/ into web/public/assets/.")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
@@ -411,20 +461,27 @@ def main() -> None:
 
     export_sprites(args.data_dir, args.out_dir, main_img, pal0_flat)
     tunes = export_audio(args.data_dir, args.out_dir)
+    campaign_data, num_screens = export_campaign_data(args.data_dir, args.out_dir, main_img)
+    (args.out_dir / "campaign.json").write_text(json.dumps(campaign_data, separators=(",", ":")), encoding="utf-8")
 
     manifest = {
-        "version": 1,
+        "version": 2,
         "game": "DragonStrike v1.1 (1990)",
         "tunes": tunes,
         "missions": len(game_data["missions"]),
         "models": len(models_data["models"]),
+        "screens": num_screens,
     }
     (args.out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     gd_sz = (args.out_dir / "game_data.json").stat().st_size
     md_sz = (args.out_dir / "models.json").stat().st_size
+    cp_sz = (args.out_dir / "campaign.json").stat().st_size
     print(f"PASS: Exported web assets to {args.out_dir}/")
-    print(f"  game_data.json: {gd_sz:,} bytes | models.json: {md_sz:,} bytes | {len(tunes)} MIDI tracks | 13 creature sheets + 15 breath sprites + HUD")
+    print(
+        f"  game_data.json: {gd_sz:,} B | models.json: {md_sz:,} B | campaign.json: {cp_sz:,} B | "
+        f"{len(tunes)} MIDIs | {num_screens} screens | 13 creature sheets + 15 breath sprites + HUD"
+    )
 
 
 if __name__ == "__main__":
