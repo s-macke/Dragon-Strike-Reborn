@@ -1,0 +1,277 @@
+import { describe, expect, it } from "vitest";
+import gameDataJson from "../../../public/assets/game_data.json";
+import type { GameData } from "../../assets/types";
+import { checkStructureCollision } from "../collision";
+import {
+  applyQueuedLanceHit,
+  checkProjectileHits,
+  damageEntity,
+  isImmuneToBreath,
+  registerLanceStrike,
+  spawnBreathProjectile,
+} from "../combat";
+import { DragonStrikeEngine } from "../engine";
+import { octantDist3d, toU16 } from "../math";
+import {
+  createWorld,
+  defaultNewGameProfile,
+  emptyControlInput,
+  MAX_STAMINA,
+} from "../world";
+
+function loadExportedGameData(): GameData {
+  return gameDataJson as unknown as GameData;
+}
+
+describe("DragonStrike Exact DOS 36.413 Hz Simulation", () => {
+  const gameData = loadExportedGameData();
+
+  it("loads all 24 missions and clamps KRYNN sea level correctly", () => {
+    expect(gameData.missions.length).toBe(24);
+    const w = createWorld(gameData, 1);
+    // Sea cells clamp to 0; land cells are >= 0 and multiples of 256 at grid corners
+    for (let r = 0; r < 64; r += 8) {
+      for (let c = 0; c < 64; c += 8) {
+        const y = w.terrain.elevAt(c, r);
+        expect(y).toBeGreaterThanOrEqual(0);
+        expect(y % 256).toBe(0);
+      }
+    }
+    // Mission 01 Watchtower is slot 4 (index 2 in MISSION.DAT) on elevated land near (-19456, 768, 1023)
+    const wt = w.entities[4];
+    expect(wt.typeId).toBe(60);
+    const groundAtTower = w.terrain.sampleGroundY(wt.x, wt.z);
+    expect(groundAtTower).toBeGreaterThan(0);
+  });
+
+  it("implements bank-to-turn yaw, steep-bank slip, dive overspeed, and climb stamina stall", () => {
+    const engine = new DragonStrikeEngine(gameData, 1);
+    const w = engine.world;
+    const p = w.entities[0];
+    // Place player in open air with unlocked controls
+    w.lockControls = false;
+    p.scriptPc = gameData.ai.script_offsets[0x2e]; // idle
+    p.x = 0;
+    p.y = 4000;
+    p.z = 0;
+    p.yaw = 0;
+    p.pitch = 0;
+    p.roll = 0x1000; // Steep right bank (> 0x0700)
+    p.speed = p.maxSpeed;
+
+    const yBefore = p.y;
+    const yawBefore = p.yaw;
+    engine.stepOneTick(emptyControlInput());
+    expect(p.yaw).toBe(toU16(yawBefore + (0x1000 >> 4)));
+    expect(p.y).toBeLessThan(yBefore); // steep-bank altitude slip
+
+    // Dive overspeed up to 125% maxSpeed
+    p.roll = 0;
+    p.pitch = 0x2000; // nose down
+    for (let i = 0; i < 40; i++) engine.stepOneTick(emptyControlInput());
+    expect(p.speed).toBeGreaterThan(p.maxSpeed);
+    expect(p.speed).toBeLessThanOrEqual(p.maxSpeed + (p.maxSpeed >> 2));
+
+    // Climb stamina drain -> fatigue stall -> recovery at >= 0x0400
+    p.pitch = -0x2400; // steep climb
+    w.stamina = 60;
+    for (let i = 0; i < 20; i++) engine.stepOneTick(emptyControlInput());
+    expect(w.fatigueFlag).toBe(true);
+    expect(w.statusMsgId).toBe(62); // "I MUST REST NOW."
+    expect(w.statusMsgText).toBe("I MUST REST NOW.");
+
+    // Level out -> stamina recovers until >= 0x0400 clears fatigueFlag
+    p.pitch = 0;
+    for (let i = 0; i < 160; i++) engine.stepOneTick(emptyControlInput());
+    expect(w.stamina).toBeGreaterThanOrEqual(0x0400);
+    expect(w.fatigueFlag).toBe(false);
+    expect(w.stamina).toBeLessThanOrEqual(MAX_STAMINA);
+  });
+
+  it("distinguishes safe slow landing from high-speed terrain crash & triggers map-edge autopilot", () => {
+    const engine = new DragonStrikeEngine(gameData, 1);
+    const w = engine.world;
+    const p = w.entities[0];
+    w.lockControls = false;
+    p.scriptPc = gameData.ai.script_offsets[0x2e];
+
+    // Safe landing: slow speed (<= maxSpeed/2 and <= 0x300) near ground
+    const gY = w.terrain.sampleGroundY(p.x, p.z);
+    p.y = gY + 5;
+    p.speed = 0x200;
+    p.pitch = 0;
+    p.roll = 0;
+    engine.stepOneTick(emptyControlInput());
+    expect(w.outcome).toBe("playing");
+    expect(p.speed).toBe(0);
+    expect(w.statusMsgId).toBe(8); // "YOU HAVE LANDED"
+
+    // High-speed crash
+    p.y = gY + 5;
+    p.speed = 0x500;
+    engine.stepOneTick(emptyControlInput());
+    expect(w.outcome === "crashed_land" || w.outcome === "crashed_water").toBe(true);
+
+    // Map edge clamp (+-31743) & autopilot turnback
+    const e2 = new DragonStrikeEngine(gameData, 1);
+    const w2 = e2.world;
+    const p2 = w2.entities[0];
+    w2.lockControls = false;
+    p2.scriptPc = gameData.ai.script_offsets[0x2e];
+    p2.x = 31740;
+    p2.y = 4000;
+    p2.z = 0;
+    p2.yaw = 0x4000; // East (+X)
+    p2.speed = 0x800;
+    e2.stepOneTick(emptyControlInput());
+    expect(p2.x).toBe(0x7bff);
+    expect(p2.maneuverState).toBe(5);
+    // SYS_MAP_EDGE_TURNBACK (0x0054) executes its first 6-byte op on the same tick -> 0x005A
+    expect(p2.scriptPc).toBe(0x005a);
+  });
+
+  it("enforces exact 3D structure AABBs (Watchtower 60, Fortress 65 courtyard, Gatehouse 66 arch)", () => {
+    const w = createWorld(gameData, 1);
+    const p = w.entities[0];
+    const st = w.entities[4]; // Watchtower (type 60)
+
+    // Inside Watchtower [-60..60, 0..200, -60..60] in render units (dx*2, dy, dz*2)
+    p.x = st.x;
+    p.y = st.y + 100;
+    p.z = st.z;
+    expect(checkStructureCollision(w, p)).toBe(4);
+
+    // Above Watchtower (y > 200) -> clear
+    p.y = st.y + 250;
+    expect(checkStructureCollision(w, p)).toBe(-1);
+
+    // Fortress (type 65): open courtyard at center (0, 100, 0) is flyable, wall at rx=-850 collides
+    st.typeId = 65;
+    p.x = st.x;
+    p.y = st.y + 100;
+    p.z = st.z;
+    expect(checkStructureCollision(w, p)).toBe(-1);
+
+    p.x = st.x - 425; // rx = -850 inside West wall [-900..-800]
+    p.y = st.y + 100;
+    p.z = st.z;
+    expect(checkStructureCollision(w, p)).toBe(4);
+
+    // Gatehouse (type 66): fly-under arch gap at (rx=40, ry=40, rz=0) is clear!
+    st.typeId = 66;
+    p.x = st.x + 20; // rx = +40 (inside 0..80 arch gap)
+    p.y = st.y + 40; // below lintel (y < 80)
+    p.z = st.z;
+    expect(checkStructureCollision(w, p)).toBe(-1);
+
+    // Above the arch gap (ry=100, hitting lintel 80..120) -> collides
+    p.y = st.y + 100;
+    expect(checkStructureCollision(w, p)).toBe(4);
+  });
+
+  it("enforces AD&D combat rules: Dragonlance damage, Death Dragon immunities, Bronze/Silver gases, Featherfall", () => {
+    const w = createWorld(gameData, 1);
+    const p = w.entities[0];
+    const enemy = w.entities[2]; // White Dragon (type 3)
+    enemy.active = 1;
+    enemy.hp = 500;
+    enemy.maxHp = 500;
+
+    // 1. Dragonlance damage = mount_current_HP + rider_current_HP + 4
+    w.lookDir = 0;
+    const expectedLance = p.hp + w.riderHp + 4;
+    registerLanceStrike(w, 2);
+    expect(w.queuedLanceDamage).toBe(expectedLance);
+    applyQueuedLanceHit(w);
+    expect(enemy.hp).toBe(500 - expectedLance);
+
+    // 2. Death Dragon (type 11) is immune to ALL breath weapons and takes half physical damage
+    enemy.typeId = 11;
+    enemy.hp = 200;
+    expect(isImmuneToBreath(w, enemy, 30)).toBe(true); // Bronze lightning
+    expect(isImmuneToBreath(w, enemy, 34)).toBe(true); // Gold fire
+    damageEntity(w, 0, 2, 50);
+    expect(enemy.hp).toBe(175); // halved!
+
+    // 3. White Dragon (type 3) is immune to frost (32/36) but NOT fire (34)
+    enemy.typeId = 3;
+    expect(isImmuneToBreath(w, enemy, 36)).toBe(true);
+    expect(isImmuneToBreath(w, enemy, 32)).toBe(true);
+    expect(isImmuneToBreath(w, enemy, 34)).toBe(false);
+
+    // 4. Bronze Repulsion Gas (proj 31) switches enemy to SYS_REPULSION_FLEE (0x0046)
+    p.typeId = 0; // Bronze
+    p.breathMeter = 180;
+    enemy.x = p.x;
+    enemy.y = p.y;
+    enemy.z = p.z;
+    enemy.maneuverState = 0;
+    expect(spawnBreathProjectile(w, p, true)).toBe(true);
+    const proj = w.entities[1];
+    expect(proj.typeId).toBe(31);
+    checkProjectileHits(w, proj);
+    expect(enemy.scriptPc).toBe(0x0046);
+    expect(enemy.maneuverState).toBe(3);
+
+    // 5. Silver Paralyzing Gas (proj 33) switches enemy to SYS_PARALYZED_GAS (0x0020)
+    p.typeId = 1; // Silver
+    p.breathMeter = 180;
+    enemy.maneuverState = 0;
+    expect(spawnBreathProjectile(w, p, true)).toBe(true);
+    expect(w.entities[1].typeId).toBe(33);
+    checkProjectileHits(w, w.entities[1]);
+    expect(enemy.scriptPc).toBe(0x0020);
+    expect(enemy.maneuverState).toBe(4);
+
+    // 6. Ring of Featherfall (itemsMask bit 0x0008) slows fall speed to 256 (opcode 9)
+    const prof = defaultNewGameProfile();
+    prof.itemsMask |= 0x0008;
+    const engine = new DragonStrikeEngine(gameData, 1, prof);
+    engine.world.entities[0].scriptPc = 0x000e; // SYS_FALLING_OR_DYING
+    engine.world.entities[0].y = 5000;
+    engine.world.fallCountdown = 100;
+    engine.stepOneTick(emptyControlInput());
+    expect(engine.world.entities[0].speed).toBe(256);
+  });
+
+  it("soak-tests Mission 01 (2,000 ticks) and reaches BEGIN MISSION at the Watchtower with zero NaNs", () => {
+    const engine = new DragonStrikeEngine(gameData, 1);
+    const seenMsgs = new Set<string>();
+    seenMsgs.add(engine.world.statusMsgText);
+
+    for (let t = 0; t < 2000; t++) {
+      engine.stepOneTick(emptyControlInput());
+      if (engine.world.statusMsgText) seenMsgs.add(engine.world.statusMsgText);
+      const p = engine.world.entities[0];
+      expect(Number.isFinite(p.x)).toBe(true);
+      expect(Number.isFinite(p.y)).toBe(true);
+      expect(Number.isFinite(p.z)).toBe(true);
+    }
+
+    // Mission 01 starts with PREPARE YOURSELF, flies to Watchtower, lands, and unlocks controls with BEGIN MISSION!
+    expect(seenMsgs.has("PREPARE YOURSELF")).toBe(true);
+    expect(seenMsgs.has("BEGIN MISSION")).toBe(true);
+    expect(engine.world.lockControls).toBe(false);
+    expect(engine.world.outcome).toBe("playing");
+  });
+
+  it("soak-tests Mission 00 (Flying Citadel Demo) for 1,500 ticks cleanly", () => {
+    const engine = new DragonStrikeEngine(gameData, 0);
+    expect(engine.world.demoAutopilot).toBe(true);
+    const seenMsgs = new Set<string>();
+    for (let t = 0; t < 1500; t++) {
+      engine.stepOneTick(emptyControlInput());
+      if (engine.world.statusMsgText) seenMsgs.add(engine.world.statusMsgText);
+      for (const e of engine.world.entities) {
+        if (e.active) {
+          expect(Number.isFinite(e.x)).toBe(true);
+          expect(Number.isFinite(e.y)).toBe(true);
+          expect(Number.isFinite(e.z)).toBe(true);
+        }
+      }
+    }
+    expect(seenMsgs.has("PREPARE YOURSELF")).toBe(true);
+    expect(seenMsgs.has("BEGIN MISSION")).toBe(true);
+    expect(octantDist3d(100, 0, 0)).toBe(100);
+  });
+});

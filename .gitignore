@@ -1,0 +1,20 @@
+# Original copyrighted MS-DOS game files (user-supplied, never commit!)
+data/
+
+# Extracted original DOS assets & generated web bundles
+extracted/
+web/public/assets/
+
+# Ghidra binary project databases & raw disassembly dumps
+re/ghidra/
+re/dumps/
+
+# Node / pnpm / Vite build outputs
+web/node_modules/
+web/dist/
+.pnpm-store/
+
+# Python bytecode & OS metadata
+tools/__pycache__/
+*.pyc
+.DS_Store
