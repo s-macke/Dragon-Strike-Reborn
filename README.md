@@ -1,12 +1,22 @@
 # DragonStrike Reborn
 
+<p align="center">
+  <img src="docs/media/dragonstrike_reborn_promo.gif" alt="DragonStrike Reborn Gameplay Preview" width="760" />
+  <br />
+  <em><a href="docs/media/dragonstrike_reborn_promo.mp4">Download / Watch full 1280×720 HD MP4 (silent)</a></em>
+</p>
+
 A clean-room reverse-engineering and modern web reimplementation of ***DragonStrike*** (1990, Westwood Associates / SSI, MS-DOS v1.1) — the classic AD&D Dragonlance dragon-riding flight combat game.
 
-> **Asset Notice**: This repository contains **zero** copyrighted game assets or binaries from *DragonStrike*. You must supply your own legal copy of the original MS-DOS *DragonStrike* v1.1 files in a local `data/` directory.
+> **Asset Notice**: This repository contains **zero** copyrighted game binaries or data files from *DragonStrike*. You must supply your own legal copy of the original MS-DOS *DragonStrike* v1.1 files in a local `data/` directory.
 
 ---
 
-## Features (Milestone 1 — Playable Vertical Slice)
+## Features (Milestones 1 & 2 — Full Story Campaign + Playable Flight Engine)
+
+- **Title Screen with Story & Mission Select** (`web/src/ui/CampaignScreens.ts`, `web/src/campaign/CampaignState.ts`):
+  - **Story Campaign**: Complete branching `MAIN.EXE` War of the Lance progression (`M01` → `M22`) across the **Order of the Crown**, **Order of the Sword**, and **Order of the Rose** — including Order invitation ceremonies, original `BRIEF*.CMP` paintings & `DF.TXT` briefings, pulsing **Map of Krynn**, optional **Preview Landscape (Scout)** flyover, 32 Knighthood rank promotions, Magic Item & Fizban Ointment awards, Veteran Mount upgrades, all 3 Order Victory Endings, Defeat screens (`DIEOTTK.CMP`), and `localStorage` saved Knights.
+  - **Mission Select**: Jump directly into any of the **24 `MISSION.DAT` scenarios (`M00–M23`)** with automatic campaign gear or any Bronze, Silver, or Gold Dragon mount (Young & Adult).
 
 - **Exact `36.413 Hz` DOS Simulation Core** (`web/src/sim/`):
   - Deterministic flight physics (bank-to-turn yaw, steep-bank slip, `125%` dive overspeed, climb stamina & fatigue stalls, safe landings vs. terrain/water crashes, `±31743` map-edge autopilot).
@@ -89,6 +99,6 @@ pnpm run build
 See [docs/roadmap.md](docs/roadmap.md) and [docs/design-spec.md](docs/design-spec.md):
 - **Phase 1 & 2** — Complete asset format & core engine reverse-engineering *(Done)*
 - **Milestone 1** — Playable HD + Retro vertical slice across all 24 missions *(Done)*
-- **Milestone 2** — Full campaign loop: Title/Menu, Briefings (`BRIEFA–U.CMP`), Map of Krynn, Awards, Knighthood Promotions, and Saves (`PREF.DAT` / `localStorage`) *(Next)*
-- **Milestone 3** — Visual & Audio polish (enhanced lighting/skies, combat VFX, SoundFont option, Retro marble gauge pixel-alignment)
+- **Milestone 2** — Full Story Campaign: Title Screen, Story & Mission Select, Briefings (`BRIEFA–U.CMP`), Map of Krynn, Awards, Knighthood Promotions, Endings & Saves *(Done)*
+- **Milestone 3** — Visual & Audio polish (enhanced lighting/skies, combat VFX, SoundFont option, Retro marble gauge polish) *(Next)*
 - **Milestone 4** — Zero-install browser runtime `data/` folder/ZIP loader (`AssetSource` backend)
