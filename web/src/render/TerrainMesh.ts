@@ -3,25 +3,24 @@ import type { GameData } from "../assets/types";
 import { CELL_RENDER_SIZE, MAP_CELLS, type MissionTerrain } from "../sim/terrain";
 
 /**
- * Full 64x64 DragonStrike faceted terrain mesh (4 center-fanned triangles per cell = 15,876 triangles)
- * reproducing exact MATH.EXE:0x4E92 + VGA.EXE:0x1AD2 + TERRAIN.COL 3-band altitude & slope shading:
- *   - Band 0 (maxH <= 0x0800): lowlands   (TERRAIN.COL indices 0..15, center 8)
- *   - Band 1 (maxH <= 0x0C00): highlands  (TERRAIN.COL indices 16..31, center 24)
- *   - Band 2 (maxH >  0x0C00): peaks      (TERRAIN.COL indices 32..47, center 40)
- *   - HD Mode:    smooth word-indexed Lambertian shading (vga_shade_words[-64..+64]) + subtle N/S facet relief
- *   - Retro Mode: exact DOS VGA.EXE byte-offset shading (vga_shade_bytes[-64..+64])
- *
- * All VGA sRGB palette colors are converted into Three.js linear space via THREE.Color.setRGB(..., SRGBColorSpace)
- * so renderer.outputColorSpace = SRGBColorSpace produces authentic deep VGA contrast without double-gamma washout.
+ * Full 64x64 DragonStrike faceted terrain mesh (4 center-fanned triangles per cell = 15,876 triangles):
+ *   - HD Mode:
+ *       True 3D cross-product surface normal Lambertian lighting smoothly interpolated across the full
+ *       15-shade TERRAIN.COL altitude bands (lowlands 1..15, highlands 17..31, peaks 33..47) +
+ *       subtle dark ridge/facet edge lines so mountain canyons (like M04 Sudden Death) are unmistakably readable!
+ *   - Retro Mode (R):
+ *       Exact DOS VGA.EXE:0x1AD2 byte-offset shading with >> 4 coarse cell shift (no edge lines).
  */
 export class TerrainMesh {
   readonly group = new THREE.Group();
   readonly landMesh: THREE.Mesh;
+  readonly edgeLines: THREE.LineSegments;
   readonly waterPlane: THREE.Mesh;
 
   private readonly colorAttrHd: THREE.BufferAttribute;
   private readonly colorAttrRetro: THREE.BufferAttribute;
   private readonly geometry: THREE.BufferGeometry;
+  private readonly edgeGeo: THREE.BufferGeometry;
 
   constructor(terrain: MissionTerrain, gameData: GameData, missionId: number) {
     const themeIdx = gameData.mission_terrain_themes[missionId] ?? 0;
@@ -38,46 +37,49 @@ export class TerrainMesh {
     tmpCol.setRGB(waterRgb[0] / 255, waterRgb[1] / 255, waterRgb[2] / 255, THREE.SRGBColorSpace);
     const waterLin: [number, number, number] = [tmpCol.r, tmpCol.g, tmpCol.b];
 
-    const shadeWords = gameData.vga_shade_words; // 129 entries for d in [-64..+64] -> values [-7..+7]
     const shadeBytes = gameData.vga_shade_bytes; // 129 entries for d in [-64..+64]
+
+    // Oblique 3/4 sun direction (NW-high) so sunlit walls, flat ground, and shadowed cliffs are all clearly distinct!
+    const sunLen = Math.hypot(-0.72, 0.44, -0.53);
+    const sunX = -0.72 / sunLen;
+    const sunY = 0.44 / sunLen;
+    const sunZ = -0.53 / sunLen;
 
     const cells = MAP_CELLS - 1; // 63 x 63 cells
     const triCount = cells * cells * 4;
     const positions = new Float32Array(triCount * 9);
     const colorsHd = new Float32Array(triCount * 9);
     const colorsRetro = new Float32Array(triCount * 9);
+    const ridgeEdgePos: number[] = [];
 
     let pOff = 0;
     let cOff = 0;
 
-    // Exact MATH.EXE:0x4E92 + VGA.EXE:0x1AD2 triangle shading
-    const lookupBandColor = (
-      maxH: number,
-      slopeDx: number,
-      slopeDz: number,
-      table: number[],
-      addFacetRelief: boolean
-    ): [number, number, number] => {
+    // Smoothly sample continuous position f in [1..15], [17..31], or [33..47] within TERRAIN.COL
+    const sampleBandSmooth = (bandBase: number, shadeFloat: number, elevBoost: number): [number, number, number] => {
+      const lo = bandBase + 1;
+      const hi = Math.min(themeLinear.length - 1, bandBase + 15);
+      // Map shadeFloat in [-1..+1] across full [lo..hi] range
+      const t = Math.max(0, Math.min(1, (shadeFloat + 1) * 0.5 + elevBoost));
+      const fIdx = lo + t * (hi - lo);
+      const i0 = Math.floor(fIdx);
+      const i1 = Math.min(hi, i0 + 1);
+      const frac = fIdx - i0;
+      const c0 = themeLinear[i0];
+      const c1 = themeLinear[i1];
+      return [
+        c0[0] + (c1[0] - c0[0]) * frac,
+        c0[1] + (c1[1] - c0[1]) * frac,
+        c0[2] + (c1[2] - c0[2]) * frac,
+      ];
+    };
+
+    const lookupRetroColor = (maxH: number, slopeDx: number): [number, number, number] => {
       if (maxH <= 0) return waterLin;
-
-      // Symmetric right-shift (>> 3 matches close-range DOS quadtree leaf crispness so hills & facets stand out clearly)
-      let d = slopeDx >= 0 ? slopeDx >> 3 : -((-slopeDx) >> 3);
-      if (addFacetRelief) {
-        // Blend subtle N-S slope contribution so north/south-facing slopes also show distinct triangle shading
-        const dzTerm = slopeDz >= 0 ? slopeDz >> 4 : -((-slopeDz) >> 4);
-        d += dzTerm;
-      }
+      // Exact DOS VGA.EXE:0x1AD2 coarse shift (>> 4) + byte-offset table
+      let d = slopeDx >= 0 ? slopeDx >> 4 : -((-slopeDx) >> 4);
       d = Math.max(-64, Math.min(64, d));
-
-      let shade = table[d + 64] ?? 0;
-      if (addFacetRelief) {
-        // Widen slightly within the authentic [-7..+7] VGA ramp so dark facets stay deep brown
-        // and NEVER underflow into TERRAIN.COL band-0 slot 0 (which is pure red [207,24,0] in Theme 0!)
-        shade = Math.max(-7, Math.min(7, Math.round(shade * 1.15)));
-      } else {
-        shade = Math.max(-7, Math.min(7, shade));
-      }
-
+      const shade = Math.max(-7, Math.min(7, shadeBytes[d + 64] ?? 0));
       const band = maxH <= 0x0800 ? 8 : maxH <= 0x0c00 ? 24 : 40;
       const idx = Math.max(1, Math.min(themeLinear.length - 1, band + shade));
       return themeLinear[idx];
@@ -95,7 +97,6 @@ export class TerrainMesh {
       z2: number,
       maxH: number,
       slopeDx: number,
-      slopeDz: number,
       isWater: boolean
     ) => {
       positions[pOff++] = x0;
@@ -108,8 +109,58 @@ export class TerrainMesh {
       positions[pOff++] = y2;
       positions[pOff++] = z2;
 
-      const rgbH = isWater ? waterLin : lookupBandColor(maxH, slopeDx, slopeDz, shadeWords, true);
-      const rgbR = isWater ? waterLin : lookupBandColor(maxH, slopeDx, 0, shadeBytes, false);
+      let rgbH: [number, number, number];
+      let rgbR: [number, number, number];
+
+      if (isWater) {
+        rgbH = waterLin;
+        rgbR = waterLin;
+      } else {
+        // Compute true 3D triangle normal (B - A) x (C - A)
+        const ax = x1 - x0;
+        const ay = y1 - y0;
+        const az = z1 - z0;
+        const bx = x2 - x0;
+        const by = y2 - y0;
+        const bz = z2 - z0;
+        let nx = ay * bz - az * by;
+        let ny = az * bx - ax * bz;
+        let nz = ax * by - ay * bx;
+        // Ensure upward-facing normal (+Y)
+        if (ny < 0) {
+          nx = -nx;
+          ny = -ny;
+          nz = -nz;
+        }
+        const nLen = Math.hypot(nx, ny, nz) || 1;
+        nx /= nLen;
+        ny /= nLen;
+        nz /= nLen;
+
+        // Emphasize horizontal slope contrast so even moderate hills & deep canyons pop clearly
+        // Flat ground (ny=1): ndl ~= 0.44 -> neutral mid-tone (~0.0)
+        // Sunlit cliff (facing NW): ndl -> +0.95 -> bright highlight (+1.0)
+        // Shadowed cliff (facing SE): ndl -> -0.55 -> deep dark shadow (-1.0)
+        const ndl = nx * sunX + ny * sunY + nz * sunZ;
+        const centered = (ndl - 0.44) * 2.35; // maps flat=0, steep sunlit=+1, steep shaded=-1
+        // Gentle elevation tint so high peaks subtly separate from deep canyon floors
+        const avgY = (y0 + y1 + y2) / 3;
+        const elevBoost = Math.max(-0.1, Math.min(0.16, (avgY - 2500) / 36000));
+
+        const bandBase = maxH <= 0x0800 ? 0 : maxH <= 0x0c00 ? 16 : 32;
+        rgbH = sampleBandSmooth(bandBase, centered, elevBoost);
+        rgbR = lookupRetroColor(maxH, slopeDx);
+
+        // Add subtle dark crease lines on sloped/mountain triangles so every facet & ridge is unmistakable
+        if (y0 !== y1 || y1 !== y2) {
+          const lift = 2.0; // tiny Y lift prevents z-fighting with triangle fill
+          ridgeEdgePos.push(
+            x0, y0 + lift, z0, x1, y1 + lift, z1,
+            x1, y1 + lift, z1, x2, y2 + lift, z2,
+            x2, y2 + lift, z2, x0, y0 + lift, z0
+          );
+        }
+      }
 
       for (let k = 0; k < 3; k++) {
         colorsHd[cOff] = rgbH[0];
@@ -146,57 +197,21 @@ export class TerrainMesh {
         const ySE = sSE > 0 ? sSE : 0;
         const yC = sC > 0 ? sC : 0;
 
-        // 1. North triangle (NW -> C -> NE) — exact MATH.EXE slope_dx = sNW - sNE
+        // 1. North triangle (NW -> C -> NE)
         const maxN = Math.max(sNW, sNE, sC);
-        const wN = maxN <= 0;
-        pushTri(
-          xW, yNW, zN,
-          xC, yC, zC,
-          xE, yNE, zN,
-          maxN,
-          sNW - sNE,
-          (((sNW + sNE) >> 1) - sC) << 1,
-          wN
-        );
+        pushTri(xW, yNW, zN, xC, yC, zC, xE, yNE, zN, maxN, sNW - sNE, maxN <= 0);
 
-        // 2. East triangle (NE -> C -> SE) — exact MATH.EXE slope_dx = (sC - avg(sNE, sSE)) * 2
+        // 2. East triangle (NE -> C -> SE)
         const maxE = Math.max(sNE, sSE, sC);
-        const wE = maxE <= 0;
-        pushTri(
-          xE, yNE, zN,
-          xC, yC, zC,
-          xE, ySE, zS,
-          maxE,
-          (sC - ((sNE + sSE) >> 1)) << 1,
-          sNE - sSE,
-          wE
-        );
+        pushTri(xE, yNE, zN, xC, yC, zC, xE, ySE, zS, maxE, (sC - ((sNE + sSE) >> 1)) << 1, maxE <= 0);
 
-        // 3. South triangle (SE -> C -> SW) — exact MATH.EXE slope_dx = sSW - sSE
+        // 3. South triangle (SE -> C -> SW)
         const maxS = Math.max(sSW, sSE, sC);
-        const wS = maxS <= 0;
-        pushTri(
-          xE, ySE, zS,
-          xC, yC, zC,
-          xW, ySW, zS,
-          maxS,
-          sSW - sSE,
-          (sC - ((sSW + sSE) >> 1)) << 1,
-          wS
-        );
+        pushTri(xE, ySE, zS, xC, yC, zC, xW, ySW, zS, maxS, sSW - sSE, maxS <= 0);
 
-        // 4. West triangle (SW -> C -> NW) — exact MATH.EXE slope_dx = (avg(sNW, sSW) - sC) * 2
+        // 4. West triangle (SW -> C -> NW)
         const maxW = Math.max(sNW, sSW, sC);
-        const wW = maxW <= 0;
-        pushTri(
-          xW, ySW, zS,
-          xC, yC, zC,
-          xW, yNW, zN,
-          maxW,
-          (((sNW + sSW) >> 1) - sC) << 1,
-          sNW - sSW,
-          wW
-        );
+        pushTri(xW, ySW, zS, xC, yC, zC, xW, yNW, zN, maxW, (((sNW + sSW) >> 1) - sC) << 1, maxW <= 0);
       }
     }
 
@@ -215,6 +230,19 @@ export class TerrainMesh {
     this.landMesh.frustumCulled = false;
     this.group.add(this.landMesh);
 
+    // Subtle dark ridge/facet crease overlay for crystal-clear 3D terrain depth in HD mode
+    this.edgeGeo = new THREE.BufferGeometry();
+    this.edgeGeo.setAttribute("position", new THREE.Float32BufferAttribute(ridgeEdgePos, 3));
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: 0x100c08,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+    });
+    this.edgeLines = new THREE.LineSegments(this.edgeGeo, edgeMat);
+    this.edgeLines.frustumCulled = false;
+    this.group.add(this.edgeLines);
+
     // Horizon sea plane colored in linear space matching mission water color
     const seaGeo = new THREE.PlaneGeometry(520000, 520000);
     seaGeo.rotateX(-Math.PI / 2);
@@ -228,11 +256,14 @@ export class TerrainMesh {
 
   setRetroShading(retro: boolean): void {
     this.geometry.setAttribute("color", retro ? this.colorAttrRetro : this.colorAttrHd);
+    this.edgeLines.visible = !retro;
   }
 
   dispose(): void {
     this.geometry.dispose();
     (this.landMesh.material as THREE.Material).dispose();
+    this.edgeGeo.dispose();
+    (this.edgeLines.material as THREE.Material).dispose();
     this.waterPlane.geometry.dispose();
     (this.waterPlane.material as THREE.Material).dispose();
   }

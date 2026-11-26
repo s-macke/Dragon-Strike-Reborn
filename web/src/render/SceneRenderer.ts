@@ -90,7 +90,8 @@ export class SceneRenderer {
     const skyRgb = this.gameData.pal0[skyIdx] ?? [96, 160, 224];
     const skyColor = new THREE.Color().setRGB(skyRgb[0] / 255, skyRgb[1] / 255, skyRgb[2] / 255, THREE.SRGBColorSpace);
     this.scene.background = skyColor;
-    this.scene.fog = new THREE.Fog(skyColor, 34000, 140000);
+    // Start subtle atmospheric depth fog closer (10k..105k) so foreground canyon ridges pop cleanly against distant mountains!
+    this.scene.fog = new THREE.Fog(skyColor, 10000, 105000);
     this.chaseInit = false;
   }
 
