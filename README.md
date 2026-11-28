@@ -16,6 +16,8 @@
 
 An open-source reverse-engineering and modern WebGL2 browser reimplementation of ***DragonStrike*** (1990, Westwood Associates / SSI, MS-DOS v1.1) — the classic AD&D Dragonlance dragon-riding flight combat game.
 
+> **About this project:** Built as an ~6-hour reverse-engineering and reimplementation experiment to test **Gemini Neon** (from raw 16-bit MS-DOS binaries to a full playable WebGL2 port).
+
 ---
 
 ## Features (Milestones 1 & 2 — Full Story Campaign + Playable Flight Engine)
