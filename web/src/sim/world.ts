@@ -289,6 +289,8 @@ export interface WorldState {
   healMountDebounce: number;
   breathDebounce: number;
   archerCooldown: number;
+  archerArrowSprite: number; // MAIN.EXE CS:0x94 (0=none, 0x0D=front, 0x0E=right, 0x8E=left mirrored)
+  archerArrowTimer: number; // MAIN.EXE CS:0x96 (20 ticks)
   randGateCooldown: number;
   spawnedThisTick: boolean;
 
@@ -555,6 +557,8 @@ export function createWorld(
     healMountDebounce: 0,
     breathDebounce: 0,
     archerCooldown: 0,
+    archerArrowSprite: 0,
+    archerArrowTimer: 0,
     randGateCooldown: 0,
     spawnedThisTick: false,
     pendingKills: 0,

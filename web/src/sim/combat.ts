@@ -1,5 +1,5 @@
 import { checkStructureCollision, withinCubeRadius } from "./collision";
-import { octantDist3d } from "./math";
+import { atan2Bam16, octantDist3d, toI16 } from "./math";
 import { MAX_BREATH_METER, setStatusMsg, type EntityState, type WorldState } from "./world";
 
 const SYS_FALLING_OR_DYING = 0x000e;
@@ -261,8 +261,24 @@ export function performKnightSword(world: WorldState, self: EntityState): void {
   }
 }
 
-/** Ground Archers (opcode 19, MAIN.EXE:0x55AF). */
-export function performArchers(world: WorldState): void {
+/** Ground & Flying Citadel Archers (opcode 19, MAIN.EXE:0x55AF & 0x3C94). */
+export function performArchers(world: WorldState, shooter?: EntityState): void {
+  const player = world.entities[0];
+  world.archerArrowTimer = 20; // CS:0x96 = 0x14
+  if (shooter) {
+    const bearing = atan2Bam16(shooter.x - player.x, shooter.z - player.z);
+    const relYaw = toI16(bearing - player.yaw);
+    if (relYaw >= 0x1000) {
+      world.archerArrowSprite = 0x0e; // incoming from right
+    } else if (relYaw <= -0x1000) {
+      world.archerArrowSprite = 0x8e; // incoming from left (mirrored 0x0E)
+    } else {
+      world.archerArrowSprite = 0x0d; // incoming straight ahead
+    }
+  } else {
+    world.archerArrowSprite = 0x0d;
+  }
+
   setStatusMsg(world, 20, 20); // "ARCHERS!"
   if (world.archerCooldown > 0) {
     world.archerCooldown--;

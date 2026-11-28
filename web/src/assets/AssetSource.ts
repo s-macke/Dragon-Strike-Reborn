@@ -3,14 +3,16 @@ import type { CampaignData, GameData, ModelsBundle } from "./types";
 
 /**
  * Clean abstraction for loading DragonStrike game assets.
- * Milestone 1 uses StaticAssetSource (serving Python-exported /assets/);
- * Milestone 4 will add a browser runtime DOS data/ folder/ZIP loader behind this same interface.
+ *  - StaticAssetSource: serves Python-exported ./assets/ (local dev & self-hosted bundles)
+ *  - LocalDataAssetSource: decodes original MS-DOS v1.1 files directly in the browser (GitHub Pages!)
  */
 export interface AssetSource {
+  readonly isLocalDosBundle?: boolean;
   loadGameData(): Promise<GameData>;
   loadModels(): Promise<ModelsBundle>;
   loadCampaignData(): Promise<CampaignData>;
   loadTexture(relPath: string): Promise<THREE.Texture>;
   loadImage(relPath: string): Promise<HTMLImageElement>;
+  getImageUrl(relPath: string): string;
   loadMidi(tuneIndex: number): Promise<ArrayBuffer>;
 }

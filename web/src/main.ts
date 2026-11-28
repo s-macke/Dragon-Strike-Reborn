@@ -1,4 +1,6 @@
 import "./styles.css";
+import type { AssetSource } from "./assets/AssetSource";
+import { clearCachedDosFiles, loadCachedDosFiles, LocalDataAssetSource } from "./assets/LocalDataAssetSource";
 import { StaticAssetSource } from "./assets/StaticAssetSource";
 import { MidiPlayer } from "./audio/MidiPlayer";
 import { SfxSynth } from "./audio/SfxSynth";
@@ -17,6 +19,7 @@ import { SceneRenderer } from "./render/SceneRenderer";
 import { DragonStrikeEngine } from "./sim/engine";
 import { profileForMission, type MissionOutcome } from "./sim/world";
 import { CampaignScreens } from "./ui/CampaignScreens";
+import { promptForLocalDosFiles } from "./ui/DataLoaderScreen";
 import { HudOverlay } from "./ui/HudOverlay";
 
 function defaultTrackForMission(missionId: number): number {
@@ -38,7 +41,28 @@ async function bootstrap(): Promise<void> {
   `;
   app.appendChild(loadingEl);
 
-  const assets = new StaticAssetSource("./assets");
+  let assets: AssetSource;
+  const staticProbe = new StaticAssetSource("./assets");
+  let hasStaticAssets = false;
+  try {
+    const res = await fetch("./assets/game_data.json", { method: "HEAD" });
+    hasStaticAssets = res.ok;
+  } catch {
+    hasStaticAssets = false;
+  }
+
+  if (hasStaticAssets) {
+    assets = staticProbe;
+  } else {
+    let dosFiles = await loadCachedDosFiles();
+    if (!dosFiles) {
+      loadingEl.style.display = "none";
+      dosFiles = await promptForLocalDosFiles(app);
+      loadingEl.style.display = "flex";
+    }
+    assets = new LocalDataAssetSource(dosFiles);
+  }
+
   const [gameData, models, campaignData] = await Promise.all([
     assets.loadGameData(),
     assets.loadModels(),
@@ -202,7 +226,7 @@ async function bootstrap(): Promise<void> {
   });
   input.attach(viewportHost);
 
-  hud = new HudOverlay(app, viewportHost, gameData, {
+  hud = new HudOverlay(app, viewportHost, assets, gameData, {
     onSelectMission: (id, mountOverride) => launchSkirmishMission(id, mountOverride),
     onRetryMission: () => {
       if (playMode === "story" && activeSave) {
@@ -254,8 +278,11 @@ async function bootstrap(): Promise<void> {
     },
   });
 
-  screens = new CampaignScreens(app, gameData, campaignData, {
+  screens = new CampaignScreens(app, assets, gameData, campaignData, {
     onUserGesture: unlockAudio,
+    onClearCachedDosFiles: () => {
+      void clearCachedDosFiles().then(() => window.location.reload());
+    },
     onStartStory: (save) => enterStoryBriefingFlow(save),
     onStartSkirmish: (mid, mountOvr) => launchSkirmishMission(mid, mountOvr),
     onLaunchBriefedMission: (isScout) => launchStoryMission(isScout),

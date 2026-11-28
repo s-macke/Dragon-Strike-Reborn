@@ -186,6 +186,17 @@ body,
   background: linear-gradient(180deg, rgba(58, 42, 26, 0.92), rgba(28, 20, 12, 0.95));
 }
 
+/* Incoming ground/citadel archer arrows canvas (SHAPES.CMP 0x0D / 0x0E / 0x8E) */
+.hud-arrows-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  pointer-events: none;
+}
+
 /* Perspective Couched Dragonlance SVG (anchored cleanly at bottom saddle rim, VGA.EXE:0x0EC4) */
 .hud-lance-svg {
   position: absolute;
@@ -999,4 +1010,56 @@ input[type="range"] {
   .camp-brief-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* Zero-Install Browser DOS Folder / ZIP Loader (Milestone 4) */
+.loader-dropzone {
+  border: 2px dashed #9e7a36;
+  border-radius: 8px;
+  padding: 26px 20px;
+  text-align: center;
+  background: radial-gradient(circle at 50% 30%, rgba(74, 52, 22, 0.28), rgba(14, 10, 7, 0.85));
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+
+.loader-dropzone.drag-over {
+  border-color: #f6d57a;
+  background: radial-gradient(circle at 50% 30%, rgba(128, 90, 32, 0.42), rgba(22, 16, 10, 0.92));
+  box-shadow: 0 0 26px rgba(240, 198, 96, 0.3);
+}
+
+.loader-drop-icon {
+  font-size: 38px;
+  margin-bottom: 8px;
+}
+
+.loader-drop-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: #f4d68c;
+  letter-spacing: 0.04em;
+  margin-bottom: 6px;
+}
+
+.loader-drop-sub {
+  font-size: 12.5px;
+  color: #c6b48f;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.loader-status {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 5px;
+  font-size: 13px;
+  background: rgba(34, 26, 14, 0.9);
+  border: 1px solid #8a6c34;
+  color: #f0d796;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.loader-status-err {
+  background: rgba(68, 18, 16, 0.9);
+  border-color: #c8463e;
+  color: #ffd0cc;
 }

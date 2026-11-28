@@ -1,9 +1,17 @@
 # DragonStrike Reborn
 
 <p align="center">
+  <a href="https://s-macke.github.io/Dragon-Strike-Reborn/">
+    <img src="https://img.shields.io/badge/▶%20PLAY%20IN%20BROWSER-GitHub%20Pages-c8963e?style=for-the-badge&labelColor=1e1610" alt="Play DragonStrike Reborn on GitHub Pages" />
+  </a>
+  <br />
+  <strong><a href="https://s-macke.github.io/Dragon-Strike-Reborn/">https://s-macke.github.io/Dragon-Strike-Reborn/</a></strong>
+</p>
+
+<p align="center">
   <img src="docs/media/dragonstrike_reborn_promo.gif" alt="DragonStrike Reborn Gameplay Preview" width="760" />
   <br />
-  <em><a href="docs/media/dragonstrike_reborn_promo.mp4">Download / Watch full 1280×720 HD MP4 (silent)</a></em>
+  <em><a href="docs/media/dragonstrike_reborn_promo.mp4">Download / Watch full 30s 1280×720 HD MP4 (silent)</a></em>
 </p>
 
 A clean-room reverse-engineering and modern web reimplementation of ***DragonStrike*** (1990, Westwood Associates / SSI, MS-DOS v1.1) — the classic AD&D Dragonlance dragon-riding flight combat game.
@@ -22,16 +30,14 @@ A clean-room reverse-engineering and modern web reimplementation of ***DragonStr
   - Deterministic flight physics (bank-to-turn yaw, steep-bank slip, `125%` dive overspeed, climb stamina & fatigue stalls, safe landings vs. terrain/water crashes, `±31743` map-edge autopilot).
   - All 20 multi-box 3D structure AABBs (including Fortress courtyard fly-through and Gatehouse arch fly-under).
   - Full AD&D 2e combat rules: couched Dragonlance (`mount_HP + rider_HP + 4`), Knight's Broadsword, claw/bite/gore/wyvern sting, breath weapons with saving throws & elemental immunities, Death Dragon immunities, Bronze Repulsion Gas, Silver Paralyzing Gas, dismounting & Ring of Featherfall, and Keoghtom's Ointment.
-  - Complete 55-opcode AI scripting VM executing all 77 mission & creature scripts directly from `MAIN.EXE`.
+  - Complete 55-opcode AI scripting VM executing all 77 mission & creature scripts directly from `MAIN.EXE`, with an AI terrain-floor clearance guard so living dragons climb over mountain ridges instead of clipping underground (while dying and Silver-paralyzed foes still crash as in DOS).
 - **Dual HD & Classic Retro Rendering** (`web/src/render/`):
-  - **HD Widescreen Saddle View**: Full `64×64` faceted terrain (`15,876` triangles) with authentic 3-band `TERRAIN.COL` shading, horizon fog, perspective couched Dragonlance (`VGA.EXE:0x0EC4`), bottom-flush flapping dragon wings & banking/roaring head (`MOUNT0..2.CMP`), and carved Solamnic saddle console with arcane Crystal Ball.
+  - **HD Widescreen Saddle View**: Full `64×64` faceted terrain (`15,876` triangles) with true 3D surface-normal shading across the original 3-band `TERRAIN.COL` ramps, subtle facet ridge creases, atmospheric canyon depth fog, perspective couched Dragonlance (`VGA.EXE:0x0EC4`), bottom-flush flapping dragon wings & banking/roaring head (`MOUNT0..2.CMP`), and carved Solamnic saddle console with arcane Crystal Ball & sculpted 4-way compass.
   - **1-Key Classic Retro Mode (`R`)**: Instant toggle to `320×200` 4:3 `SCREEN.CMP` DOS cockpit with authentic `VGA.EXE` byte-offset terrain shading.
   - **View Toggles**: 4-way saddle look (`F1–F4` with side wings & rear tail), 3rd-person Chase Cam (`V`), and 2D `DRAKE*88` sprites ↔ 3D `MATH.EXE` polygon dragons (`P`).
-- **All 24 `MISSION.DAT` Scenarios & All 6 Mount Tiers**:
-  - Starts in **Mission 01 (*First Patrol — Sancrist Isle*)** with an in-game Mission & Dragon Mount selector (`Esc`) covering `M00–M23` and Bronze, Silver, and Gold mounts (Young & Adult).
 - **100% Offline WebAudio**:
   - Multi-voice fantasy synthesizer for `DSTUNE1..8.mid` (converted from Westwood `.MUS`) plus procedural combat & flight SFX.
-- **Unified Controls**: Keyboard (`WASD` / Arrows + classic bindings), Mouse (weighted couched lance aim or flight reins), and Web Gamepad API.
+- **Unified Controls**: Keyboard (`WASD` / Arrows + classic bindings), Mouse (weighted couched lance aim or pointer-lock flight reins), and Web Gamepad API.
 
 ---
 
@@ -66,22 +72,37 @@ pnpm run build
 
 ---
 
-## Controls
+## Controls & Keyboard Commands
 
-| Action | Keys / Input |
-| --- | --- |
-| **Dive / Climb** | `W` / `S` or `↑` / `↓` *(invertible in Menu)* |
-| **Bank & Turn** | `A` / `D` or `←` / `→` |
-| **Level Wings** | `C` or `Space` |
-| **Throttle Faster / Slower** | `Shift` / `Ctrl`, `E` / `Q`, or `=` / `-` |
-| **Primary / Secondary Breath** | `LMB` / `1` / `F` · `RMB` / `2` / `G` |
-| **Aim / Center Dragonlance** | `Mouse` or `I` / `J` / `K` / `L` (`U` to center) |
-| **Heal Rider / Dragon (Salve)** | `H` / `M` |
-| **Look Front / Right / Rear / Left** | `F1` / `F2` / `F3` / `F4` |
-| **Retro `320×200` Cockpit** | `R` |
-| **3rd-Person Dragon View** | `V` |
-| **2D Sprites ↔ 3D Dragons** | `P` |
-| **Menu / Missions / Settings** | `Esc` |
+### Flight
+| Action | Keyboard | Mouse / Gamepad |
+| --- | --- | --- |
+| **Pitch Down (Dive)** | `W` or `↑` *(invertible in `Esc` Menu)* | Left Stick Up / Mouse Forward *(Flight Reins mode)* |
+| **Pitch Up (Climb)** | `S` or `↓` *(invertible in `Esc` Menu)* | Left Stick Down / Mouse Back *(Flight Reins mode)* |
+| **Bank & Turn Left** | `A` or `←` | Left Stick Left / Mouse Left *(Flight Reins mode)* |
+| **Bank & Turn Right** | `D` or `→` | Left Stick Right / Mouse Right *(Flight Reins mode)* |
+| **Level Wings** | `C` or `Space` | `X` button |
+| **Increase Speed** | `Shift`, `E`, `=`, or `Numpad +` | `RB` |
+| **Decrease Speed (Slow to Land)** | `Ctrl`, `Q`, `-`, or `Numpad -` | `LB` |
+
+### Combat & Healing
+| Action | Keyboard | Mouse / Gamepad |
+| --- | --- | --- |
+| **Primary Breath Weapon** *(Lightning / Frost / Fire)* | `1` or `F` | Left Mouse Button / `A` or `RT` |
+| **Secondary Breath Weapon** *(Repulsion / Paralyze / Chlorine Gas)* | `2` or `G` | Right Mouse Button / `B` or `LT` |
+| **Aim Dragonlance** *(Up / Left / Down / Right)* | `I` / `J` / `K` / `L` | Move Mouse *(default Lance Aim mode)* / Right Stick |
+| **Center Dragonlance** | `U` | — |
+| **Heal Rider** *(Keoghtom's Ointment)* | `H` | — |
+| **Heal Dragon Mount** *(Keoghtom's Ointment)* | `M` | — |
+
+### Views, Display & Menu
+| Action | Keyboard | Gamepad |
+| --- | --- | --- |
+| **Look Front / Right / Rear / Left** | `F1` / `F2` / `F3` / `F4` | D-Pad `Up` / `Right` / `Down` / `Left` |
+| **Toggle Classic `320×200` DOS Retro Cockpit** | `R` | — |
+| **Toggle 3rd-Person Chase Camera** | `V` | `Y` button |
+| **Toggle 2D Sprites ↔ 3D Polygon Dragons** | `P` | — |
+| **Pause / Options / Mission Switcher** *(Mission Select mode)* | `Esc` | `Start` |
 
 ---
 
@@ -100,5 +121,5 @@ See [docs/roadmap.md](docs/roadmap.md) and [docs/design-spec.md](docs/design-spe
 - **Phase 1 & 2** — Complete asset format & core engine reverse-engineering *(Done)*
 - **Milestone 1** — Playable HD + Retro vertical slice across all 24 missions *(Done)*
 - **Milestone 2** — Full Story Campaign: Title Screen, Story & Mission Select, Briefings (`BRIEFA–U.CMP`), Map of Krynn, Awards, Knighthood Promotions, Endings & Saves *(Done)*
-- **Milestone 3** — Visual & Audio polish (enhanced lighting/skies, combat VFX, SoundFont option, Retro marble gauge polish) *(Next)*
-- **Milestone 4** — Zero-install browser runtime `data/` folder/ZIP loader (`AssetSource` backend)
+- **Milestone 3** — Visual & Audio polish (3D normal-shaded terrain & ridge creases, incoming `SHAPES.CMP` archer arrows, AI terrain-floor clearance guard, lighting/VFX & audio upgrades) *(In Progress)*
+- **Milestone 4** — Zero-install browser runtime `data/` folder / `.zip` loader with IndexedDB caching (`LocalDataAssetSource`) for GitHub Pages *(Done)*

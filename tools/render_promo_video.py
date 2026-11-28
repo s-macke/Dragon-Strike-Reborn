@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Render a silent 14-second HD (1280x720 @ 30fps) promotional video + README GIF for DragonStrike Reborn.
+"""Render a silent 30-second HD (1280x720 @ 30fps) promotional video + README GIF for DragonStrike Reborn.
 
 Uses the exported web/public/assets/ bundle (generated from read-only data/ by export_web_assets.py)
 and pipes raw RGB frames directly into ffmpeg.
 
 Outputs (gitignored under extracted/promo/):
-  - extracted/promo/dragonstrike_reborn_promo.mp4  (1280x720 @ 30fps H.264, silent)
-  - extracted/promo/dragonstrike_reborn_promo.gif  (640x360 @ 15fps optimized palette)
+  - extracted/promo/dragonstrike_reborn_promo.mp4  (1280x720 @ 30fps H.264, silent, 30s)
+  - extracted/promo/dragonstrike_reborn_promo.gif  (540x304 @ 10fps optimized palette, < 7 MB for GitHub README)
   - extracted/promo/preview_strip.png              (contact sheet of key moments for quick visual check)
 """
 
@@ -157,9 +157,10 @@ class MissionScene3D:
                 for va, vb, vc, mh, sdx, sdz in tris:
                     if mh <= 0:
                         continue
-                    col_hd = self._shade(mh, sdx, sdz, retro=False)
-                    col_ret = self._shade(mh, sdx, 0, retro=True)
-                    baked.append((va, vb, vc, col_hd, col_ret))
+                    col_hd = self._shade_hd_normal(va, vb, vc, mh)
+                    col_ret = self._shade_retro(mh, sdx)
+                    sloped = (va[1] != vb[1]) or (vb[1] != vc[1])
+                    baked.append((va, vb, vc, col_hd, col_ret, sloped))
                 if baked:
                     self.cells.append((xC, zC, baked))
 
@@ -176,13 +177,52 @@ class MissionScene3D:
             if p.exists():
                 self.proj_sprites[pid] = Image.open(p).convert("RGBA")
 
-    def _shade(self, max_h: int, sdx: int, sdz: int, retro: bool) -> tuple[int, int, int]:
-        d = (sdx >> 3) if sdx >= 0 else -((-sdx) >> 3)
-        if not retro:
-            d += (sdz >> 4) if sdz >= 0 else -((-sdz) >> 4)
+    def _shade_hd_normal(
+        self,
+        va: tuple[float, float, float],
+        vb: tuple[float, float, float],
+        vc: tuple[float, float, float],
+        max_h: int,
+    ) -> tuple[int, int, int]:
+        """Exact match to web/src/render/TerrainMesh.ts true 3D normal Lambertian lighting across TERRAIN.COL."""
+        ax, ay, az = vb[0] - va[0], vb[1] - va[1], vb[2] - va[2]
+        bx, by, bz = vc[0] - va[0], vc[1] - va[1], vc[2] - va[2]
+        nx = ay * bz - az * by
+        ny = az * bx - ax * bz
+        nz = ax * by - ay * bx
+        if ny < 0:
+            nx, ny, nz = -nx, -ny, -nz
+        nlen = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+        nx /= nlen
+        ny /= nlen
+        nz /= nlen
+
+        # NW-high oblique sun (in +Z=North coordinates)
+        slen = math.sqrt(0.72 * 0.72 + 0.44 * 0.44 + 0.53 * 0.53)
+        ndl = nx * (-0.72 / slen) + ny * (0.44 / slen) + nz * (0.53 / slen)
+        centered = (ndl - 0.44) * 2.35
+        avg_y = (va[1] + vb[1] + vc[1]) / 3.0
+        elev_boost = max(-0.10, min(0.16, (avg_y - 2500.0) / 36000.0))
+
+        band_base = 0 if max_h <= 0x0800 else (16 if max_h <= 0x0C00 else 32)
+        lo = band_base + 1
+        hi = min(len(self.theme_pal) - 1, band_base + 15)
+        t = max(0.0, min(1.0, (centered + 1.0) * 0.5 + elev_boost))
+        f_idx = lo + t * (hi - lo)
+        i0 = int(f_idx)
+        i1 = min(hi, i0 + 1)
+        frac = f_idx - i0
+        c0, c1 = self.theme_pal[i0], self.theme_pal[i1]
+        return (
+            int(c0[0] + (c1[0] - c0[0]) * frac),
+            int(c0[1] + (c1[1] - c0[1]) * frac),
+            int(c0[2] + (c1[2] - c0[2]) * frac),
+        )
+
+    def _shade_retro(self, max_h: int, sdx: int) -> tuple[int, int, int]:
+        d = (sdx >> 4) if sdx >= 0 else -((-sdx) >> 4)
         d = max(-64, min(64, d))
-        raw = self.shade_bytes[d + 64] if retro else self.shade_words[d + 64]
-        shade = max(-7, min(7, int(round(raw * 1.15)) if not retro else raw))
+        shade = max(-7, min(7, self.shade_bytes[d + 64]))
         band = 8 if max_h <= 0x0800 else (24 if max_h <= 0x0C00 else 40)
         idx = max(1, min(len(self.theme_pal) - 1, band + shade))
         return self.theme_pal[idx]
@@ -241,16 +281,16 @@ class MissionScene3D:
             vis_cells.append((d2, baked))
         vis_cells.sort(key=lambda item: item[0], reverse=True)
 
-        fog_start = 38000.0
-        fog_end = 115000.0
+        fog_start = 12000.0
+        fog_end = 105000.0
         sr_sky, sg_sky, sb_sky = self.sky_rgb
 
         for d2, baked in vis_cells:
             fog_t = 0.0
             if not retro and d2 > fog_start * fog_start:
                 dist = math.sqrt(d2)
-                fog_t = max(0.0, min(0.82, (dist - fog_start) / (fog_end - fog_start)))
-            for va, vb, vc, col_hd, col_ret in baked:
+                fog_t = max(0.0, min(0.84, (dist - fog_start) / (fog_end - fog_start)))
+            for va, vb, vc, col_hd, col_ret, sloped in baked:
                 pa = rot_cam(va[0] - cam_rx, va[1] - cam_y, va[2] - cam_rz, cy, sy, cp, sp, cr, sr)
                 pb = rot_cam(vb[0] - cam_rx, vb[1] - cam_y, vb[2] - cam_rz, cy, sy, cp, sp, cr, sr)
                 pc = rot_cam(vc[0] - cam_rx, vc[1] - cam_y, vc[2] - cam_rz, cy, sy, cp, sp, cr, sr)
@@ -267,7 +307,17 @@ class MissionScene3D:
                         int(col[1] + (sg_sky - col[1]) * fog_t),
                         int(col[2] + (sb_sky - col[2]) * fog_t),
                     )
-                draw.polygon(spts, fill=col)
+                if not retro and sloped and fog_t < 0.65:
+                    # Subtle dark facet crease matching TerrainMesh.ts edgeLines (opacity 0.24)
+                    ea = 0.24 * (1.0 - fog_t / 0.65)
+                    edge_col = (
+                        int(col[0] * (1.0 - ea) + 18 * ea),
+                        int(col[1] * (1.0 - ea) + 14 * ea),
+                        int(col[2] * (1.0 - ea) + 10 * ea),
+                    )
+                    draw.polygon(spts, fill=col, outline=edge_col)
+                else:
+                    draw.polygon(spts, fill=col)
 
         # 3. Collect 3D structures & sprites for depth-sorted drawing
         drawables = []
@@ -576,6 +626,7 @@ def main() -> None:
     ]
 
     scene_m01 = MissionScene3D(game_data, models_bundle, assets_dir, 1)   # Snow Blind (Grass + Watchtower)
+    scene_m04 = MissionScene3D(game_data, models_bundle, assets_dir, 4)   # Sudden Death (Canyon Mountain Maze)
     scene_m00 = MissionScene3D(game_data, models_bundle, assets_dir, 0)   # Flying Citadel Demo
     scene_m05 = MissionScene3D(game_data, models_bundle, assets_dir, 5)   # Icewall Glacier (Ice)
     scene_m22 = MissionScene3D(game_data, models_bundle, assets_dir, 22)  # Neraka Falls (Dark Brown Peaks)
@@ -589,34 +640,39 @@ def main() -> None:
         "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS),
         "-i", "-",
         "-an",
-        "-c:v", "libopenh264", "-b:v", "4200k",
+        "-c:v", "libopenh264", "-b:v", "3400k",
         "-pix_fmt", "yuv420p", "-movflags", "+faststart",
         str(mp4_path),
     ]
     proc = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     assert proc.stdin is not None
 
-    total_frames = 420  # 14.0 seconds @ 30 FPS
+    total_frames = 900  # 30.0 seconds @ 30 FPS
     preview_frames: list[tuple[str, Image.Image]] = []
-    preview_targets = {35: "01 Title", 120: "02 Sancrist Flight", 215: "03 Retro vs HD Wipe", 295: "04 Icewall Glacier", 335: "05 Neraka Citadel", 390: "06 Campaign & End"}
+    preview_targets = {
+        45: "01 Title Reveal",
+        175: "02 M01 Snow Blind",
+        310: "03 M04 Canyon Maze",
+        465: "04 Retro vs HD Wipe",
+        600: "05 M05 Icewall",
+        720: "06 M22 3D Chase",
+        840: "07 Campaign & Map",
+    }
 
     flap_cycle = [0, 1, 2, 1]
 
     for f in range(total_frames):
-        t_sec = f / FPS
-
-        if f < 78:
-            # --- SCENE 1 (0.0 - 2.6s): Classic BRIEFU Dragon Duel + Transparent DRAGONSTRIKE Logo Reveal ---
-            u = ease_in_out(f / 77.0)
-            scale = 1.0 + 0.08 * u
+        if f < 105:
+            # --- SCENE 1 (0.0 - 3.5s): Classic BRIEFU Dragon Duel + Transparent DRAGONSTRIKE Logo Reveal ---
+            u = ease_in_out(f / 104.0)
+            scale = 1.0 + 0.09 * u
             base = briefu.resize((int(W * scale), int(H * scale)), Image.Resampling.NEAREST)
             frame = Image.new("RGB", (W, H), (10, 7, 5))
             frame.paste(base, ((W - base.width) // 2, (H - base.height) // 2))
-            # Composite crisp original DRAGONSTRIKE logo across top
             logo_s = title_logo.resize((960, 144), Image.Resampling.NEAREST)
             frame.paste(logo_s, ((W - 960) // 2, 22), logo_s)
-            if f < 14:
-                frame = ImageEnhance.Brightness(frame).enhance(f / 14.0)
+            if f < 18:
+                frame = ImageEnhance.Brightness(frame).enhance(f / 18.0)
             ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
             od = ImageDraw.Draw(ov)
             od.rectangle([0, H - 148, W, H], fill=(12, 8, 6, 215))
@@ -629,66 +685,89 @@ def main() -> None:
             od.text(((W - (b2[2] - b2[0])) // 2, H - 58), t2, fill=(224, 206, 168, 255), font=FONT_SUB)
             frame = Image.alpha_composite(frame.convert("RGBA"), ov).convert("RGB")
 
-        elif f < 168:
-            # --- SCENE 2 (2.6 - 5.6s): Sancrist Isle Flight & White Dragon Dogfight ---
-            u = (f - 78) / 90.0
-            # Sweep smoothly toward Watchtower (-19456, 768, 1023) & White Dragons
-            cam_x = -23200 + u * 3600
-            cam_y = 2400 - u * 1050 + math.sin(u * math.pi * 2) * 80
-            cam_z = -3000 + u * 3500
-            yaw = 0.72 + math.sin(u * math.pi * 1.5) * 0.22
-            pitch = 0.14 - u * 0.10
-            roll = math.sin(u * math.pi * 2.0) * 0.24
+        elif f < 240:
+            # --- SCENE 2 (3.5 - 8.0s): M01 Snow Blind — Sancrist Isle Flight & White Dragon Dogfight ---
+            u = (f - 105) / 135.0
+            cam_x = -23600 + u * 4400
+            cam_y = 2450 - u * 1050 + math.sin(u * math.pi * 2) * 90
+            cam_z = -3400 + u * 4200
+            yaw = 0.72 + math.sin(u * math.pi * 1.6) * 0.24
+            pitch = 0.14 - u * 0.11
+            roll = math.sin(u * math.pi * 2.0) * 0.25
 
             w_row = flap_cycle[(f // 3) & 3]
             sprites = [
-                {"kind": "creature", "type_id": 3, "x": cam_x + 420 + math.sin(u * 4) * 160, "y": cam_y - 40 + math.cos(u * 3) * 50, "z": cam_z + 490, "col": 3, "row": w_row, "flip": False},
-                {"kind": "creature", "type_id": 3, "x": cam_x + 680 - u * 120, "y": cam_y + 110, "z": cam_z + 760, "col": 2, "row": flap_cycle[((f + 4) // 3) & 3], "flip": True},
+                {"kind": "creature", "type_id": 3, "x": cam_x + 420 + math.sin(u * 4.5) * 160, "y": cam_y - 30 + math.cos(u * 3.2) * 55, "z": cam_z + 490, "col": 3, "row": w_row, "flip": False},
+                {"kind": "creature", "type_id": 3, "x": cam_x + 700 - u * 140, "y": cam_y + 115, "z": cam_z + 780, "col": 2, "row": flap_cycle[((f + 4) // 3) & 3], "flip": True},
             ]
-            if f > 125:
-                # Bronze Dragon lightning breath bolt streaking forward!
-                pu = (f - 125) / 43.0
-                sprites.append({"kind": "proj", "type_id": 30, "x": cam_x + 180 + pu * 360, "y": cam_y - 25, "z": cam_z + 220 + pu * 420, "size": 70 + pu * 90})
+            if f > 170:
+                pu = (f - 170) / 70.0
+                sprites.append({"kind": "proj", "type_id": 30, "x": cam_x + 180 + pu * 420, "y": cam_y - 20, "z": cam_z + 220 + pu * 480, "size": 70 + pu * 95})
 
             vp = scene_m01.render_view(cam_x, cam_y, cam_z, yaw, pitch, roll, R3D_W, R3D_H, extra_sprites=sprites)
             frame = composite_hd_saddle(
                 vp, assets_dir, mount_idx=0, tick=f, roll_rad=roll, yaw_rad=yaw,
-                lance_x=96 + math.sin(u * 5) * 20, lance_y=46 + math.cos(u * 4) * 8,
-                status_msg="MISSION 01 — SNOW BLIND" if f < 125 else "LIGHTNING BREATH!",
-                breath_ready=(f <= 125),
+                lance_x=96 + math.sin(u * 5.5) * 22, lance_y=46 + math.cos(u * 4.2) * 8,
+                status_msg="MISSION 01 — SNOW BLIND" if f < 170 else "LIGHTNING BREATH!",
+                breath_ready=(f <= 170),
                 radar_foes=[(0.35, 0.55), (0.58, 0.72)],
             )
             frame = add_banner_caption(frame, "HD WIDESCREEN SADDLE  ·  FULL 64×64 TERRAIN", "Flapping Mount Wings · Weighted Couched Dragonlance · Sculpted Compass")
 
-        elif f < 258:
-            # --- SCENE 3 (5.6 - 8.6s): Live Retro 1990 <-> HD Reborn Split-Wipe (Flying Citadel!) ---
-            u = (f - 168) / 90.0
-            cam_x = -2100 + u * 2300
-            cam_y = 6550 + math.sin(u * math.pi) * 320
-            cam_z = -7400 + u * 3200
-            yaw = 0.52 - u * 0.24
+        elif f < 390:
+            # --- SCENE 3 (8.0 - 13.0s): M04 Sudden Death — Canyon Mountain Maze (True 3D Normal Shading & Ridge Creases!) ---
+            u = (f - 240) / 150.0
+            # Dive southward into the dramatic 8,500 ft canyon corridor at x=-4096, then pull up cleanly over the ridge turn!
+            cam_x = -4096 + math.sin(u * math.pi * 1.5) * 240
+            cam_y = 6700 - u * 1350 + (u * u) * 1450
+            cam_z = 13200 - u * 9400
+            yaw = math.pi + math.sin(u * math.pi * 1.5) * 0.14
+            pitch = 0.12 - u * 0.18
+            roll = math.cos(u * math.pi * 1.5) * 0.22
+
+            vp = scene_m04.render_view(cam_x, cam_y, cam_z, yaw, pitch, roll, R3D_W, R3D_H, retro=False)
+            frame = composite_hd_saddle(
+                vp, assets_dir, mount_idx=0, tick=f, roll_rad=roll, yaw_rad=yaw,
+                lance_x=94 + math.sin(u * 4.0) * 12, lance_y=48,
+                status_msg="MISSION 04 — SUDDEN DEATH",
+                breath_ready=True,
+                radar_foes=[],
+            )
+            frame = add_banner_caption(frame, "CRISP 3D NORMAL-SHADED CANYONS  ·  RIDGE CREASE LINES", "Read Every Slope & Peak Through the Mountain Maze of Krynn")
+
+        elif f < 540:
+            # --- SCENE 4 (13.0 - 18.0s): Live Retro 1990 <-> HD Reborn Split-Wipe (Flying Citadel!) ---
+            u = (f - 390) / 150.0
+            cam_x = -2200 + u * 2600
+            cam_y = 6550 + math.sin(u * math.pi) * 340
+            cam_z = -7600 + u * 3600
+            yaw = 0.54 - u * 0.26
             pitch = -0.05 + math.sin(u * math.pi) * 0.08
             roll = -0.18 + u * 0.36
 
             w_row = flap_cycle[(f // 3) & 3]
             reds = [
-                {"kind": "creature", "type_id": 7, "x": 600 + math.cos(u * 4) * 340, "y": 6780, "z": -3500 + math.sin(u * 4) * 300, "col": 1, "row": w_row, "flip": False},
-                {"kind": "creature", "type_id": 7, "x": 140 + math.sin(u * 3) * 260, "y": 6520, "z": -4200, "col": 2, "row": flap_cycle[((f + 2) // 3) & 3], "flip": True},
+                {"kind": "creature", "type_id": 7, "x": 600 + math.cos(u * 5) * 340, "y": 6780, "z": -3500 + math.sin(u * 5) * 300, "col": 1, "row": w_row, "flip": False},
+                {"kind": "creature", "type_id": 7, "x": 140 + math.sin(u * 4) * 260, "y": 6520, "z": -4200, "col": 2, "row": flap_cycle[((f + 2) // 3) & 3], "flip": True},
                 {"kind": "creature", "type_id": 7, "x": 1200, "y": 7250, "z": -3100, "col": 0, "row": w_row, "flip": False},
             ]
             vp_hd = scene_m00.render_view(cam_x, cam_y, cam_z, yaw, pitch, roll, R3D_W, R3D_H, retro=False, extra_sprites=reds)
             hd_full = composite_hd_saddle(
                 vp_hd, assets_dir, mount_idx=2, tick=f, roll_rad=roll, yaw_rad=yaw,
-                lance_x=104 + math.sin(u * 4) * 18, lance_y=45,
+                lance_x=104 + math.sin(u * 5) * 18, lance_y=45,
                 status_msg="FLYING CITADEL ASSAULT",
                 radar_foes=[(0.12, 0.62), (-0.28, 0.45), (0.38, 0.7)],
             )
             vp_ret = scene_m00.render_view(cam_x, cam_y, cam_z, yaw, pitch, roll, 224, 96, fov_scale=0.62, retro=True, extra_sprites=reds)
             ret_full = composite_retro_dos(vp_ret, cockpit_img, assets_dir, mount_idx=2, tick=f, status_msg="FLYING CITADEL")
 
-            # Smooth gold vertical wipe sweeping left -> right -> left
-            wipe_t = ease_in_out(min(1.0, max(0.0, (u - 0.12) / 0.76)))
-            split_x = int(W * (0.85 - wipe_t * 0.70))
+            # Smooth gold vertical wipe sweeping right -> left -> right
+            if u < 0.55:
+                wipe_t = ease_in_out(min(1.0, max(0.0, (u - 0.08) / 0.45)))
+                split_x = int(W * (0.86 - wipe_t * 0.72))
+            else:
+                wipe_t = ease_in_out(min(1.0, max(0.0, (u - 0.58) / 0.34)))
+                split_x = int(W * (0.14 + wipe_t * 0.46))
             frame = hd_full.copy()
             if split_x > 0:
                 frame.paste(ret_full.crop((0, 0, split_x, H)), (0, 0))
@@ -696,43 +775,44 @@ def main() -> None:
                 d.line([(split_x, 0), (split_x, H)], fill=(246, 212, 112), width=4)
             frame = add_banner_caption(frame, "1-KEY INSTANT TOGGLE [R]  :  1990 DOS 320×200  vs.  HD REBORN", "Authentic SCREEN.CMP Cockpit & Byte-Offset Shading vs. Widescreen HD")
 
-        elif f < 312:
-            # --- SCENE 4A (8.6 - 10.4s): Icewall Glacier (Silver Dragon + Frost) ---
-            u = (f - 258) / 54.0
-            cam_x = -2400 + u * 2600
-            cam_y = 2600 - u * 450
-            cam_z = -9500 + u * 4500
-            yaw = 0.25 + math.sin(u * 2.5) * 0.15
-            pitch = 0.12
-            roll = 0.16
+        elif f < 660:
+            # --- SCENE 5 (18.0 - 22.0s): M05 Sword Quest — Icewall Glacier (Silver Dragon + Frost Cone) ---
+            u = (f - 540) / 120.0
+            cam_x = -2600 + u * 3400
+            cam_y = 2850 - u * 450 + math.sin(u * math.pi) * 120
+            cam_z = -9800 + u * 5800
+            yaw = 0.28 + math.sin(u * 2.8) * 0.16
+            pitch = 0.10
+            roll = 0.16 * math.cos(u * 2.5)
             frost = [
-                {"kind": "creature", "type_id": 3, "x": cam_x + 300, "y": cam_y - 120, "z": cam_z + 750, "col": 1, "row": flap_cycle[(f // 3) & 3], "flip": False},
-                {"kind": "proj", "type_id": 32, "x": cam_x + 120 + u * 220, "y": cam_y - 40, "z": cam_z + 320 + u * 320, "size": 65 + u * 95},
+                {"kind": "creature", "type_id": 3, "x": cam_x + 320 + math.sin(u * 4) * 120, "y": cam_y - 90, "z": cam_z + 780, "col": 1, "row": flap_cycle[(f // 3) & 3], "flip": False},
+                {"kind": "creature", "type_id": 3, "x": cam_x - 160, "y": cam_y + 60, "z": cam_z + 1050, "col": 3, "row": flap_cycle[((f + 3) // 3) & 3], "flip": True},
+                {"kind": "proj", "type_id": 32, "x": cam_x + 120 + u * 260, "y": cam_y - 35, "z": cam_z + 300 + u * 380, "size": 65 + u * 105},
             ]
             vp = scene_m05.render_view(cam_x, cam_y, cam_z, yaw, pitch, roll, R3D_W, R3D_H, extra_sprites=frost)
             frame = composite_hd_saddle(
                 vp, assets_dir, mount_idx=1, tick=f, roll_rad=roll, yaw_rad=yaw,
-                lance_x=92, lance_y=48, status_msg="MISSION 05 — SWORD QUEST",
-                radar_foes=[(0.15, 0.65)],
+                lance_x=92 + math.cos(u * 4) * 14, lance_y=48, status_msg="MISSION 05 — SWORD QUEST",
+                breath_ready=(u < 0.2),
+                radar_foes=[(0.18, 0.62), (-0.22, 0.78)],
             )
             frame = add_banner_caption(frame, "ALL 24 MISSIONS & ALL 5 KRYNN BIOMES", "Bronze, Silver & Gold Dragon Mounts · Full AD&D 2e Combat Rules")
 
-        elif f < 360:
-            # --- SCENE 4B (10.4 - 12.0s): Neraka Falls (Dark Brown Peaks + 3D Polygon Dragon Chase!) ---
-            u = (f - 312) / 48.0
-            cam_x = -3200 + u * 3400
-            cam_y = 3200 - u * 400
-            cam_z = -7200 + u * 4200
-            yaw = 0.42 - u * 0.15
+        elif f < 780:
+            # --- SCENE 6 (22.0 - 26.0s): M22 Neraka Falls (Dark Volcanic Peaks + 3D Polygon Gold Dragon Chase!) ---
+            u = (f - 660) / 120.0
+            cam_x = -3400 + u * 4400
+            cam_y = 3400 - u * 420 + math.sin(u * math.pi) * 110
+            cam_z = -7600 + u * 5400
+            yaw = 0.44 - u * 0.20
             pitch = 0.10
-            roll = -0.14
-            # Show a 3D MATH.EXE Gold Dragon flying ahead in 3rd-person!
+            roll = -0.15 + math.sin(u * math.pi * 2) * 0.14
             d_frame = models_bundle["dragon_frames"][(f // 3) % 5]
             gold_recolor = models_bundle["species_recolors"][2]
-            extra_m = [{"key": d_frame, "x": cam_x + 220, "y": cam_y - 55, "z": cam_z + 320, "yaw": yaw, "recolor": gold_recolor}]
+            extra_m = [{"key": d_frame, "x": cam_x + 220, "y": cam_y - 52, "z": cam_z + 320, "yaw": yaw, "recolor": gold_recolor}]
             extra_s = [
-                {"kind": "creature", "type_id": 7, "x": cam_x + 520, "y": cam_y + 40, "z": cam_z + 920, "col": 0, "row": flap_cycle[(f // 3) & 3], "flip": False},
-                {"kind": "proj", "type_id": 34, "x": cam_x + 360, "y": cam_y - 10, "z": cam_z + 600, "size": 95},
+                {"kind": "creature", "type_id": 7, "x": cam_x + 540 + math.sin(u * 3.5) * 130, "y": cam_y + 45, "z": cam_z + 940, "col": 0, "row": flap_cycle[(f // 3) & 3], "flip": False},
+                {"kind": "proj", "type_id": 34, "x": cam_x + 340 + u * 160, "y": cam_y - 10, "z": cam_z + 520 + u * 320, "size": 85 + u * 40},
             ]
             vp = scene_m22.render_view(cam_x, cam_y, cam_z, yaw, pitch, roll, R3D_W, R3D_H, extra_sprites=extra_s, extra_models=extra_m)
             frame = composite_hd_saddle(
@@ -743,8 +823,8 @@ def main() -> None:
             frame = add_banner_caption(frame, "3D POLYGON STRUCTURES & DRAGONS  ·  26 MATH.EXE MODELS", "55-Opcode AI VM · 77 Original Scripts · 3rd-Person View [V]")
 
         else:
-            # --- SCENE 5 (12.0 - 14.0s): Story Campaign Map of Krynn + Briefings + End Card ---
-            u = ease_in_out((f - 360) / 59.0)
+            # --- SCENE 7 (26.0 - 30.0s): Story Campaign Map of Krynn + Briefings + End Card ---
+            u = ease_in_out((f - 780) / 119.0)
             frame = Image.new("RGB", (W, H), (18, 13, 9))
             d = ImageDraw.Draw(frame)
 
@@ -773,7 +853,6 @@ def main() -> None:
                 d.rectangle([px_b - 3, py_b - 3, px_b + tw + 3, py_b + th + 3], outline=(168, 130, 58), width=2)
                 frame.paste(bim.resize((tw, th), Image.Resampling.NEAREST), (px_b, py_b))
 
-            # Top & Bottom Title Card
             t_top = "STORY CAMPAIGN  &  MISSION SELECT"
             bt = d.textbbox((0, 0), t_top, font=FONT_TITLE)
             d.text(((W - (bt[2] - bt[0])) // 2, 34), t_top, fill=(246, 214, 124), font=FONT_TITLE)
@@ -786,8 +865,8 @@ def main() -> None:
             bu = d.textbbox((0, 0), t_url, font=FONT_LABEL)
             d.text(((W - (bu[2] - bu[0])) // 2, H - 84), t_url, fill=(250, 224, 146), font=FONT_LABEL)
 
-            if f > total_frames - 14:
-                fade = (total_frames - 1 - f) / 14.0
+            if f > total_frames - 18:
+                fade = (total_frames - 1 - f) / 18.0
                 frame = ImageEnhance.Brightness(frame).enhance(max(0.15, fade))
 
         proc.stdin.write(frame.tobytes())
@@ -799,29 +878,29 @@ def main() -> None:
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg failed ({proc.returncode}):\n{err.decode(errors='replace')}")
 
-    # Also build an optimized 640x360 @ 15fps animated GIF from the MP4
+    # Build an optimized 540x304 @ 10fps animated GIF (< 7 MB for fast GitHub inline README playback)
     gif_cmd = [
         "ffmpeg", "-y", "-i", str(mp4_path),
-        "-vf", "fps=15,scale=640:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=192[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3",
+        "-vf", "fps=10,scale=540:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=160[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3",
         str(gif_path),
     ]
     subprocess.run(gif_cmd, check=True, capture_output=True)
 
-    # Save 2x3 contact sheet for instant visual inspection
-    sheet = Image.new("RGB", (1280, 1080), (12, 10, 8))
+    # Save 2x4 contact sheet for instant visual inspection
+    sheet = Image.new("RGB", (1280, 1436), (12, 10, 8))
     sd = ImageDraw.Draw(sheet)
     for idx, (lbl, im) in enumerate(preview_frames):
         col_i, row_i = idx % 2, idx // 2
         thumb = im.resize((620, 340), Image.Resampling.BILINEAR)
         ox, oy = 14 + col_i * 632, 14 + row_i * 356
         sheet.paste(thumb, (ox, oy))
-        sd.rectangle([ox, oy, ox + 210, oy + 24], fill=(12, 8, 6))
+        sd.rectangle([ox, oy, ox + 220, oy + 24], fill=(12, 8, 6))
         sd.text((ox + 6, oy + 4), lbl, fill=(248, 220, 132), font=FONT_HUD)
     sheet.save(out_dir / "preview_strip.png", optimize=True)
 
     mp4_kb = mp4_path.stat().st_size / 1024
     gif_kb = gif_path.stat().st_size / 1024
-    print(f"PASS: Rendered silent 14s promo video -> {mp4_path} ({mp4_kb:.0f} KB)")
+    print(f"PASS: Rendered silent 30s promo video -> {mp4_path} ({mp4_kb:.0f} KB)")
     print(f"PASS: Rendered optimized GIF          -> {gif_path} ({gif_kb:.0f} KB)")
     print(f"PASS: Rendered preview contact sheet  -> {out_dir / 'preview_strip.png'}")
 

@@ -382,6 +382,12 @@ def export_sprites(data_dir: Path, out_dir: Path, main_img: bytes, pal0_flat: li
     lance_rgba = indexed_to_rgba(lance_pix, 320, 200, pal0_flat, transparent_idx=0)
     lance_rgba.crop((0, 0, 320, 12)).save(hud_dir / "lance.png", optimize=True)
 
+    # Incoming ground/citadel archer arrows (SHAPES.CMP sprites 0x0D front & 0x0E angled; MAIN.EXE:0x55AF & 0x3C94)
+    shapes_pix, _, _ = decompress_cmp((data_dir / "SHAPES.CMP").read_bytes())
+    shapes_rgba = indexed_to_rgba(shapes_pix, 320, 200, pal0_flat, transparent_idx=0)
+    shapes_rgba.crop((144, 0, 160, 16)).save(hud_dir / "archer_arrow_front.png", optimize=True)
+    shapes_rgba.crop((160, 0, 176, 16)).save(hud_dir / "archer_arrow_angle.png", optimize=True)
+
 
 def export_audio(data_dir: Path, out_dir: Path) -> list[str]:
     audio_dir = out_dir / "audio"

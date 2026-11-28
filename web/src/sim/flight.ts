@@ -164,6 +164,12 @@ export function updateStaminaAndTimers(world: WorldState): void {
   if (world.healMountDebounce > 0) world.healMountDebounce--;
   if (world.breathDebounce > 0) world.breathDebounce--;
   if (world.randGateCooldown > 0) world.randGateCooldown--;
+  if (world.archerArrowTimer > 0) {
+    world.archerArrowTimer--;
+    if (world.archerArrowTimer === 0) {
+      world.archerArrowSprite = 0;
+    }
+  }
 
   const player = world.entities[0];
   if (world.stamina >= 0x0400) {

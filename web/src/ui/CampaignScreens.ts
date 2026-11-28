@@ -1,3 +1,4 @@
+import type { AssetSource } from "../assets/AssetSource";
 import type { CampaignData, GameData } from "../assets/types";
 import {
   createNewKnight,
@@ -21,6 +22,7 @@ export interface CampaignScreenCallbacks {
   onContinueAfterVictory: () => void;
   onRetryAfterFailure: () => void;
   onReturnToTitle: () => void;
+  onClearCachedDosFiles?: () => void;
   onUserGesture: () => void;
 }
 
@@ -38,11 +40,19 @@ function escapeHtml(s: string): string {
  */
 export class CampaignScreens {
   private readonly root: HTMLElement;
+  private readonly assets: AssetSource;
   private readonly gameData: GameData;
   private readonly campaign: CampaignData;
   private readonly cb: CampaignScreenCallbacks;
 
-  constructor(appRoot: HTMLElement, gameData: GameData, campaign: CampaignData, cb: CampaignScreenCallbacks) {
+  constructor(
+    appRoot: HTMLElement,
+    assets: AssetSource,
+    gameData: GameData,
+    campaign: CampaignData,
+    cb: CampaignScreenCallbacks
+  ) {
+    this.assets = assets;
     this.gameData = gameData;
     this.campaign = campaign;
     this.cb = cb;
@@ -69,7 +79,7 @@ export class CampaignScreens {
     this.root.innerHTML = `
       <div class="camp-shell camp-title-shell">
         <div class="camp-hero camp-hero-tall">
-          <img class="camp-hero-img" src="./assets/screens/TITLESN.png" alt="DragonStrike" />
+          <img class="camp-hero-img" src="${this.assets.getImageUrl("screens/TITLESN.png")}" alt="DragonStrike" />
           <div class="camp-hero-caption">
             <h1>DRAGONSTRIKE REBORN</h1>
             <p>AD&amp;D Dragonlance · Clean-Room 36.413 Hz Engine</p>
@@ -86,11 +96,17 @@ export class CampaignScreens {
             <span class="camp-mode-sub">Choose any of the 24 Scenarios &amp; any Dragon Mount</span>
           </button>
         </div>
+        ${
+          this.assets.isLocalDosBundle && this.cb.onClearCachedDosFiles
+            ? `<div style="text-align:center;margin-top:8px;"><button class="hud-btn" data-act="clear-dos-cache" title="Remove cached DOS files from this browser and pick a different folder or ZIP">Change / Clear Cached DOS Files</button></div>`
+            : ""
+        }
       </div>
     `;
 
     this.root.querySelector('[data-go="story"]')?.addEventListener("click", () => this.showStoryMenu());
     this.root.querySelector('[data-go="missions"]')?.addEventListener("click", () => this.showMissionSelectMenu());
+    this.root.querySelector('[data-act="clear-dos-cache"]')?.addEventListener("click", () => this.cb.onClearCachedDosFiles?.());
   }
 
   /** Step 2A: Story Campaign screen — Enlist new Knight (name/dragon) or Continue saved Knight. */
@@ -247,7 +263,7 @@ export class CampaignScreens {
 
         <div class="camp-brief-grid">
           <div class="camp-art-col">
-            <img class="camp-painting" src="./assets/screens/BRIEFR.png" alt="Knighthood Ceremony" />
+            <img class="camp-painting" src="${this.assets.getImageUrl("screens/BRIEFR.png")}" alt="Knighthood Ceremony" />
             <div class="camp-dossier">
               <div><b>New Order:</b> ${escapeHtml(inv.targetOrderName)}</div>
               <div><b>New Mount:</b> ${escapeHtml(inv.newMountLabel)}</div>
@@ -307,9 +323,9 @@ export class CampaignScreens {
 
         <div class="camp-brief-grid">
           <div class="camp-art-col">
-            <img class="camp-painting" src="./assets/screens/BRIEF${letter}.png" alt="Mission Briefing" />
+            <img class="camp-painting" src="${this.assets.getImageUrl(`screens/BRIEF${letter}.png`)}" alt="Mission Briefing" />
             <div class="camp-krynn-wrap" title="Map of Krynn — Mission Sector (${mDef.map_center.x}, ${mDef.map_center.y})">
-              <img class="camp-krynn-img" src="./assets/screens/KRYNN.png" alt="Map of Krynn" />
+              <img class="camp-krynn-img" src="${this.assets.getImageUrl("screens/KRYNN.png")}" alt="Map of Krynn" />
               <div class="camp-krynn-pin" style="left:${mxPct}%;top:${myPct}%;"></div>
               <div class="camp-krynn-lbl">MAP OF KRYNN · ${escapeHtml(mDef.terrain_theme_label.toUpperCase())}</div>
             </div>
@@ -343,10 +359,10 @@ export class CampaignScreens {
     const mid = res.completedMissionId;
     const title = this.campaign.official_titles[mid] ?? `Mission ${mid}`;
     const artSrc = res.campaignEnding
-      ? "./assets/screens/BRIEFS.png"
+      ? this.assets.getImageUrl("screens/BRIEFS.png")
       : res.promoted
-        ? "./assets/screens/BRIEFR.png"
-        : `./assets/screens/BRIEF${this.campaign.brief_letters[mid] ?? "A"}.png`;
+        ? this.assets.getImageUrl("screens/BRIEFR.png")
+        : this.assets.getImageUrl(`screens/BRIEF${this.campaign.brief_letters[mid] ?? "A"}.png`);
 
     const sections: string[] = [];
     sections.push(`<div class="camp-event-block"><h4>Debriefing — ${escapeHtml(title)}</h4><pre class="camp-scroll-text">${escapeHtml(res.debriefText)}</pre></div>`);
@@ -438,7 +454,7 @@ export class CampaignScreens {
 
         <div class="camp-brief-grid">
           <div class="camp-art-col">
-            <img class="camp-painting" src="./assets/screens/DIEOTTK.png" alt="Defeat" />
+            <img class="camp-painting" src="${this.assets.getImageUrl("screens/DIEOTTK.png")}" alt="Defeat" />
             <div class="camp-dossier">
               <div><b>Knight:</b> ${escapeHtml(save.knightName)}</div>
               <div>Your pre-mission record has been preserved so you may attempt the sortie again.</div>

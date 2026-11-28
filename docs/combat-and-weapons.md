@@ -108,8 +108,14 @@ Automatic close-quarters slash when passing **beneath** an enemy's underbelly:
   - **Death Dragon (`11`)**: hard-coded **immune to ALL breath weapons** (`0x251A`) AND takes **half damage** from all physical / Dragonlance / Sword attacks (`0x3AE9: shr ax, 1`)!
   - **Draconian (`9`)** & **Beholder (`12`)**: immune to their own death clouds (`41`, `43`).
 
-### E. Ground Archers (`MAIN.EXE:0x55AF`)
-When flying low over archer-defended structures/forts, fires every `30` ticks (`~0.82 s`): `3/4` chance deals **`1d6` to Mount**, `1/4` chance deals **`1d6` to Rider** (`"ARCHERS!"`).
+### E. Ground & Citadel Archers (`MAIN.EXE:0x55AF` & `0x3C94`)
+When flying within range of archer-defended structures (Dragonarmy Camps, Warships, Strongholds, or Flying Citadels):
+- **Incoming Arrow Visual Overlay (`0x55AF..0x55EC`, `0x3C94..0x3CE8`)**: Sets timer `CS:0x96 = 20` ticks and computes `relYaw = atan2(shooter.x - player.x, shooter.z - player.z) - player.yaw` to pick a red-fletched arrow sprite from `SHAPES.CMP` into `CS:0x94`:
+  - `0x0D` (`144..159, 0..15`): vertical arrow (straight ahead, `|relYaw| < 0x1000`)
+  - `0x0E` (`160..175, 0..15`): angled arrow (from right, `relYaw >= +0x1000`)
+  - `0x8E` (`0x0E | 0x80`): horizontally mirrored angled arrow (from left, `relYaw <= -0x1000`)
+  - `0x3C94` flashes `1` or `2` of these sprites at randomized positions across the `224×96` viewport each frame while under fire.
+- **Damage (`0x55ED..0x5632`)**: Fires every `30` ticks (`~0.82 s`): `3/4` chance deals **`1d6` to Mount**, `1/4` chance deals **`1d6` to Rider** (`"ARCHERS!"`, SFX `0x07`).
 
 ---
 

@@ -37,6 +37,10 @@ export class RetroCompositor {
   private readonly mountWingFront: (HTMLImageElement | null)[] = [null, null, null];
   private readonly mountWingSide: (HTMLImageElement | null)[] = [null, null, null];
   private readonly mountTail: (HTMLImageElement | null)[] = [null, null, null];
+  private archerArrowFront: HTMLImageElement | null = null;
+  private archerArrowAngle: HTMLImageElement | null = null;
+  private arrowFrameDiv = 0;
+  private cachedArrows: { x: number; y: number }[] = [];
 
   constructor() {
     this.canvas = document.createElement("canvas");
@@ -89,6 +93,14 @@ export class RetroCompositor {
         })
       );
     }
+    mountPromises.push(
+      assets.loadImage("sprites/hud/archer_arrow_front.png").then((img) => {
+        this.archerArrowFront = img;
+      }),
+      assets.loadImage("sprites/hud/archer_arrow_angle.png").then((img) => {
+        this.archerArrowAngle = img;
+      })
+    );
     await Promise.all(mountPromises);
   }
 
@@ -219,6 +231,39 @@ export class RetroCompositor {
         ctx.drawImage(tail, 0x88, 0x5c + bob);
       }
     }
+
+    // Incoming ground/citadel archer arrows (exact MAIN.EXE:0x3C94..0x3CE8 SHAPES.CMP 0x0D / 0x0E / 0x8E)
+    if (world.archerArrowTimer > 0 && world.archerArrowSprite !== 0) {
+      const spriteId = world.archerArrowSprite & 0x7f;
+      const mirror = (world.archerArrowSprite & 0x80) !== 0;
+      const aImg = spriteId === 0x0e ? this.archerArrowAngle : this.archerArrowFront;
+      if (aImg) {
+        if ((this.arrowFrameDiv++ & 1) === 0 || this.cachedArrows.length === 0) {
+          const count = Math.random() < 0.5 ? 1 : 2;
+          this.cachedArrows = [];
+          for (let k = 0; k < count; k++) {
+            this.cachedArrows.push({
+              x: VP_X + Math.floor(Math.random() * (VP_W - 16)),
+              y: VP_Y + Math.floor(Math.random() * (VP_H - 16)),
+            });
+          }
+        }
+        for (const a of this.cachedArrows) {
+          if (mirror) {
+            ctx.save();
+            ctx.translate(a.x + aImg.width, a.y);
+            ctx.scale(-1, 1);
+            ctx.drawImage(aImg, 0, 0);
+            ctx.restore();
+          } else {
+            ctx.drawImage(aImg, a.x, a.y);
+          }
+        }
+      }
+    } else {
+      this.cachedArrows = [];
+    }
+
     ctx.restore();
 
     // 3. Draw authentic SCREEN.CMP cockpit frame over viewport borders

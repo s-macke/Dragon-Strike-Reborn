@@ -1,7 +1,18 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import campaignJson from "../../../public/assets/campaign.json";
 import gameDataJson from "../../../public/assets/game_data.json";
-import type { CampaignData, GameData } from "../../assets/types";
+import modelsJson from "../../../public/assets/models.json";
+import {
+  buildCampaignData,
+  buildGameData,
+  buildModelsBundle,
+  convertMusToMidi,
+  parseWestwoodSndNames,
+  validateDosFiles,
+} from "../../assets/dosDecoders";
+import type { CampaignData, GameData, ModelsBundle } from "../../assets/types";
 import {
   acceptOrderInvitation,
   createNewKnight,
@@ -15,6 +26,7 @@ import {
   checkProjectileHits,
   damageEntity,
   isImmuneToBreath,
+  performArchers,
   registerLanceStrike,
   spawnBreathProjectile,
 } from "../combat";
@@ -410,5 +422,75 @@ describe("DragonStrike Exact DOS 36.413 Hz Simulation", () => {
     }
     expect(drake2.active).toBe(0);
     expect(w.statusMsgId).toBe(41); // "ENEMY HAS CRASHED!"
+
+    // 5. Ground/Citadel Archers (MAIN.EXE:0x55AF) pick directional SHAPES.CMP arrow sprites (0x0D/0x0E/0x8E)
+    const archW = createWorld(gameData, 7); // M07 Pincushion (5 Dragonarmy Camps)
+    const ap = archW.entities[0];
+    const camp = archW.entities[2];
+    ap.x = 0;
+    ap.z = 0;
+    ap.yaw = 0; // facing North (+Z)
+
+    camp.x = 0;
+    camp.z = 500; // straight ahead
+    performArchers(archW, camp);
+    expect(archW.archerArrowSprite).toBe(0x0d);
+    expect(archW.archerArrowTimer).toBe(20);
+    expect(archW.statusMsgText).toBe("ARCHERS!");
+
+    camp.x = 500;
+    camp.z = 0; // to the right (+X)
+    performArchers(archW, camp);
+    expect(archW.archerArrowSprite).toBe(0x0e);
+
+    camp.x = -500;
+    camp.z = 0; // to the left (-X)
+    performArchers(archW, camp);
+    expect(archW.archerArrowSprite).toBe(0x8e);
+  });
+
+  it("decodes original MS-DOS data/ files in pure TypeScript identically to Python export_web_assets.py", () => {
+    const dataDir = path.resolve(__dirname, "../../../../data");
+    const files = new Map<string, Uint8Array>();
+    for (const name of fs.readdirSync(dataDir)) {
+      const full = path.join(dataDir, name);
+      if (fs.statSync(full).isFile()) {
+        files.set(name.toUpperCase(), new Uint8Array(fs.readFileSync(full)));
+      }
+    }
+    expect(validateDosFiles(files)).toEqual([]);
+
+    const decodedGame = buildGameData(files);
+    const decodedModels = buildModelsBundle(files);
+    const decodedCampaign = buildCampaignData(files);
+
+    expect(decodedGame.pal0).toEqual(gameData.pal0);
+    expect(decodedGame.terrain_themes).toEqual(gameData.terrain_themes);
+    expect(decodedGame.krynn_heightmap_b64).toBe(gameData.krynn_heightmap_b64);
+    expect(decodedGame.vga_shade_words).toEqual(gameData.vga_shade_words);
+    expect(decodedGame.vga_shade_bytes).toEqual(gameData.vga_shade_bytes);
+    expect(decodedGame.sin_q15).toEqual(gameData.sin_q15);
+    expect(decodedGame.cos_q15).toEqual(gameData.cos_q15);
+    expect(decodedGame.creatures).toEqual(gameData.creatures);
+    expect(decodedGame.mount_tiers).toEqual(gameData.mount_tiers);
+    expect(decodedGame.structure_aabbs).toEqual(gameData.structure_aabbs);
+    expect(decodedGame.status_messages).toEqual(gameData.status_messages);
+    expect(decodedGame.ai).toEqual(gameData.ai);
+    expect(decodedGame.missions.length).toBe(24);
+    expect(decodedGame.missions[1].entities).toEqual(gameData.missions[1].entities);
+
+    const expectedModels = modelsJson as unknown as ModelsBundle;
+    expect(decodedModels).toEqual(expectedModels);
+
+    const expectedCampaign = campaignJson as unknown as CampaignData;
+    expect(decodedCampaign).toEqual(expectedCampaign);
+
+    // Verify all 8 DSTUNE1..8.MUS convert to valid SMF Format 0 MIDI headers
+    const instNames = parseWestwoodSndNames(files.get("WESTWOOD.SND")!);
+    for (let t = 1; t <= 8; t++) {
+      const mid = new Uint8Array(convertMusToMidi(files.get(`DSTUNE${t}.MUS`)!, `DSTUNE${t}`, instNames));
+      expect(String.fromCharCode(mid[0], mid[1], mid[2], mid[3])).toBe("MThd");
+      expect(mid.byteLength).toBeGreaterThan(64);
+    }
   });
 });

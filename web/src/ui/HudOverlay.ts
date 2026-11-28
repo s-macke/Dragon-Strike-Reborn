@@ -1,3 +1,4 @@
+import type { AssetSource } from "../assets/AssetSource";
 import type { GameData } from "../assets/types";
 import type { MouseMode } from "../input/InputManager";
 import { findNearestEnemy } from "../sim/combat";
@@ -31,6 +32,7 @@ export interface HudActions {
  *  - Pause / Settings / Mission Switcher drawer (Esc)
  */
 export class HudOverlay {
+  private readonly assets: AssetSource;
   private readonly root: HTMLElement;
   private readonly viewportOverlay: HTMLElement;
   private readonly consoleBar: HTMLElement;
@@ -61,6 +63,13 @@ export class HudOverlay {
   private readonly lanceHighlightPoly: SVGPolygonElement;
   private readonly lanceTipGlow: SVGCircleElement;
 
+  private readonly arrowsCanvas: HTMLCanvasElement;
+  private readonly arrowsCtx: CanvasRenderingContext2D;
+  private readonly archerArrowFrontImg: HTMLImageElement;
+  private readonly archerArrowAngleImg: HTMLImageElement;
+  private arrowsFrameDiv = 0;
+  private arrowsActive = false;
+
   private readonly pauseModal: HTMLElement;
   private readonly outcomeModal: HTMLElement;
   private readonly outcomeTitle: HTMLElement;
@@ -90,7 +99,8 @@ export class HudOverlay {
   private scoutMode = false;
   private readonly scoutExitBtn: HTMLButtonElement;
 
-  constructor(appRoot: HTMLElement, viewportHost: HTMLElement, gameData: GameData, actions: HudActions) {
+  constructor(appRoot: HTMLElement, viewportHost: HTMLElement, assets: AssetSource, gameData: GameData, actions: HudActions) {
+    this.assets = assets;
     // 1. Viewport-clipped overlays (dragon head, bottom-flush flapping wings, lance reticle, discreet compass)
     this.viewportOverlay = document.createElement("div");
     this.viewportOverlay.className = "vp-overlay";
@@ -105,6 +115,9 @@ export class HudOverlay {
           <button class="hud-crest-btn" data-act="pause" title="Pause, Missions &amp; Options (Esc · R Retro · V Chase · P 3D)">Menu</button>
         </div>
       </div>
+
+      <!-- Incoming ground/citadel archer arrows (exact MAIN.EXE:0x3C94 SHAPES.CMP 0x0D / 0x0E / 0x8E) -->
+      <canvas class="hud-arrows-canvas" width="224" height="96"></canvas>
 
       <!-- Perspective Couched Dragonlance anchored at saddle rim (exact VGA.EXE:0x0EC4 geometry!) -->
       <svg class="hud-lance-svg" viewBox="0 0 224 96" preserveAspectRatio="none">
@@ -127,9 +140,9 @@ export class HudOverlay {
       </svg>
 
       <!-- Living Dragon Head, Neck & Bottom-Flush Flapping Wings (clipped cleanly at viewport bottom!) -->
-      <img class="hud-wing hud-wing-left" src="./assets/sprites/hud/mount_0_wing_front.png" alt="" />
-      <img class="hud-wing hud-wing-right" src="./assets/sprites/hud/mount_0_wing_front.png" alt="" />
-      <img class="hud-dragon-neck" src="./assets/sprites/hud/mount_0_head_0.png" alt="" />
+      <img class="hud-wing hud-wing-left" src="${assets.getImageUrl("sprites/hud/mount_0_wing_front.png")}" alt="" />
+      <img class="hud-wing hud-wing-right" src="${assets.getImageUrl("sprites/hud/mount_0_wing_front.png")}" alt="" />
+      <img class="hud-dragon-neck" src="${assets.getImageUrl("sprites/hud/mount_0_head_0.png")}" alt="" />
     `;
     viewportHost.appendChild(this.viewportOverlay);
 
@@ -342,6 +355,14 @@ export class HudOverlay {
     this.lanceHighlightPoly = this.viewportOverlay.querySelector(".hud-lance-hi")!;
     this.lanceTipGlow = this.viewportOverlay.querySelector(".hud-lance-tip")!;
 
+    this.arrowsCanvas = this.viewportOverlay.querySelector(".hud-arrows-canvas")!;
+    this.arrowsCtx = this.arrowsCanvas.getContext("2d")!;
+    this.arrowsCtx.imageSmoothingEnabled = false;
+    this.archerArrowFrontImg = new Image();
+    this.archerArrowFrontImg.src = assets.getImageUrl("sprites/hud/archer_arrow_front.png");
+    this.archerArrowAngleImg = new Image();
+    this.archerArrowAngleImg.src = assets.getImageUrl("sprites/hud/archer_arrow_angle.png");
+
     this.pauseModal = this.root.querySelector(".hud-pause-modal")!;
     this.outcomeModal = this.root.querySelector(".hud-outcome-modal")!;
     this.outcomeTitle = this.root.querySelector(".outcome-title")!;
@@ -533,7 +554,7 @@ export class HudOverlay {
         headPart = "head_1";
       }
 
-      const headSrc = `./assets/sprites/hud/mount_${mountIdx}_${headPart}.png`;
+      const headSrc = this.assets.getImageUrl(`sprites/hud/mount_${mountIdx}_${headPart}.png`);
       if (headSrc !== this.lastHeadSrc) {
         this.lastHeadSrc = headSrc;
         this.dragonNeckEl.src = headSrc;
@@ -544,7 +565,7 @@ export class HudOverlay {
       this.dragonNeckEl.style.transform = `translateX(-50%) translateY(${bob * 3}px) scaleX(${sx}) rotate(${(tiltDeg * sx).toFixed(1)}deg)`;
 
       // Front-view bottom-left & bottom-right flapping wingtips (MAIN.EXE:0x7D57..0x7D95)
-      const wingSrc = `./assets/sprites/hud/mount_${mountIdx}_wing_front.png`;
+      const wingSrc = this.assets.getImageUrl(`sprites/hud/mount_${mountIdx}_wing_front.png`);
       if (wingSrc !== this.lastWingSrc) {
         this.lastWingSrc = wingSrc;
         this.wingLeftEl.src = wingSrc;
@@ -563,7 +584,7 @@ export class HudOverlay {
       // Looking Right (F2) or Left (F4): show full flapping side wing!
       this.wingLeftEl.style.display = "none";
       this.wingRightEl.style.display = "none";
-      const sideSrc = `./assets/sprites/hud/mount_${mountIdx}_wing_side.png`;
+      const sideSrc = this.assets.getImageUrl(`sprites/hud/mount_${mountIdx}_wing_side.png`);
       if (sideSrc !== this.lastHeadSrc) {
         this.lastHeadSrc = sideSrc;
         this.dragonNeckEl.src = sideSrc;
@@ -575,7 +596,7 @@ export class HudOverlay {
       // Looking Rear (F3): show dragon tail!
       this.wingLeftEl.style.display = "none";
       this.wingRightEl.style.display = "none";
-      const tailSrc = `./assets/sprites/hud/mount_${mountIdx}_tail.png`;
+      const tailSrc = this.assets.getImageUrl(`sprites/hud/mount_${mountIdx}_tail.png`);
       if (tailSrc !== this.lastHeadSrc) {
         this.lastHeadSrc = tailSrc;
         this.dragonNeckEl.src = tailSrc;
@@ -627,7 +648,51 @@ export class HudOverlay {
       this.lanceSvgEl.style.display = "none";
     }
 
+    this.drawArcherArrows(world);
     this.drawCrystalBall(world);
+  }
+
+  /** Render incoming red-fletched SHAPES.CMP arrow volleys across the viewport (MAIN.EXE:0x3C94). */
+  private drawArcherArrows(world: WorldState): void {
+    const ctx = this.arrowsCtx;
+    const w = this.arrowsCanvas.width;
+    const h = this.arrowsCanvas.height;
+
+    if (world.archerArrowTimer <= 0 || world.archerArrowSprite === 0) {
+      if (this.arrowsActive) {
+        ctx.clearRect(0, 0, w, h);
+        this.arrowsActive = false;
+      }
+      return;
+    }
+
+    // Refresh arrow volley positions at ~20 Hz so individual arrows read clearly even on high-Hz displays
+    if (this.arrowsActive && (this.arrowsFrameDiv++ % 3) !== 0) {
+      return;
+    }
+
+    const spriteId = world.archerArrowSprite & 0x7f;
+    const mirror = (world.archerArrowSprite & 0x80) !== 0;
+    const img = spriteId === 0x0e ? this.archerArrowAngleImg : this.archerArrowFrontImg;
+    if (!img.complete || img.naturalWidth === 0) return;
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = false;
+    const count = Math.random() < 0.5 ? 2 : 3;
+    for (let i = 0; i < count; i++) {
+      const ax = Math.floor(Math.random() * (w - 16));
+      const ay = Math.floor(Math.random() * (h - 22));
+      if (mirror) {
+        ctx.save();
+        ctx.translate(ax + img.naturalWidth, ay);
+        ctx.scale(-1, 1);
+        ctx.drawImage(img, 0, 0);
+        ctx.restore();
+      } else {
+        ctx.drawImage(img, ax, ay);
+      }
+    }
+    this.arrowsActive = true;
   }
 
   /** Enchanted Crystal Ball scrying orb — atmospheric magical glints, zero aviation radar clutter. */

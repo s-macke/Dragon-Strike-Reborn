@@ -77,6 +77,10 @@ export class StaticAssetSource implements AssetSource {
     return cached;
   }
 
+  getImageUrl(relPath: string): string {
+    return `${this.baseUrl}/${relPath}`;
+  }
+
   async loadMidi(tuneIndex: number): Promise<ArrayBuffer> {
     const res = await fetch(`${this.baseUrl}/audio/DSTUNE${tuneIndex}.mid`);
     if (!res.ok) {

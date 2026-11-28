@@ -328,7 +328,7 @@ export function stepAiScript(world: WorldState, ent: EntityState): void {
         break;
 
       case 19: // FIRE_ARCHERS
-        performArchers(world);
+        performArchers(world, ent);
         pc += 2;
         break;
 
