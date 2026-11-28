@@ -4,6 +4,7 @@ import { clamp, octantDist3d, toI16, toU16 } from "./math";
 import { MAX_BREATH_METER, MAX_STAMINA, setStatusMsg, type ControlInput, type EntityState, type WorldState } from "./world";
 
 const SYS_MAP_EDGE_TURNBACK = 0x0054;
+export const MIN_AI_TERRAIN_AGL = 60; // Half creature sprite height (~57) + clearance above Z-buffered terrain
 const PITCH_CLAMP = 0x2800; // +-56.25 deg
 const ROLL_CLAMP_AIR = 0x2800; // +-56.25 deg
 const ROLL_CLAMP_GROUND = 0x0500; // +-7.03 deg
@@ -278,6 +279,29 @@ export function integrateEntityKinematics(world: WorldState, ent: EntityState): 
 
   // Update exact AGL & camera distance
   const groundY = world.terrain.sampleGroundY(ent.x, ent.z);
+
+  // AI terrain-floor clearance guard: original MAIN.EXE only clamped agl < 0 in PURSUE_TARGET / FLEE_PLAYER
+  // (hiding dive/evade underground clipping via 2D painter's order). Keep living, non-paralyzed AI creatures
+  // above the Z-buffered terrain while letting dying (animFrame >= 8 / state 6) & paralyzed (state 4) fall to crash.
+  if (
+    ent.slot >= 2 &&
+    ent.typeId < 30 &&
+    ent.hp > 0 &&
+    ent.speed > 0 &&
+    ent.animFrame < 8 &&
+    ent.maneuverState !== 4 &&
+    ent.maneuverState !== 6
+  ) {
+    const floorY = groundY + MIN_AI_TERRAIN_AGL;
+    if (ent.y < floorY) {
+      ent.y = floorY;
+      // Pull nose smoothly out of any terrain-clipping dive so the creature climbs over ridges
+      if (ent.pitch > -0x0400) {
+        ent.pitch = Math.max(-0x0400, ent.pitch - Math.max(ent.pitchRate * 2, 0x0200));
+      }
+    }
+  }
+
   ent.agl = Math.round(ent.y - groundY);
   if (ent.slot !== 0) {
     const p = world.entities[0];

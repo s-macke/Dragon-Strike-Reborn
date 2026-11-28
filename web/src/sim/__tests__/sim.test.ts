@@ -351,4 +351,64 @@ describe("DragonStrike Exact DOS 36.413 Hz Simulation", () => {
     const fail = resolveMissionFailure(1, campaign, "crashed_land");
     expect(fail.failureText.length).toBeGreaterThan(10);
   });
+
+  it("keeps living AI creatures above terrain while allowing dying and paralyzed enemies to crash", () => {
+    // 1. All active AI creatures across all 24 missions spawn cleanly above terrain (including M15 Vingaard Run)
+    for (let mid = 0; mid < gameData.missions.length; mid++) {
+      const w = createWorld(gameData, mid);
+      for (const e of w.entities) {
+        if (e.active && e.slot >= 2 && e.typeId < 30) {
+          expect(e.agl).toBeGreaterThanOrEqual(e.speed > 0 ? 60 : 40);
+        }
+      }
+    }
+
+    // 2. Living AI creature in a steep dive (attack maneuver) clamps at MIN_AI_TERRAIN_AGL (60) and pulls nose up
+    const engine = new DragonStrikeEngine(gameData, 15);
+    const w = engine.world;
+    const drake = w.entities[2];
+    w.lockControls = false;
+    w.entities[0].scriptPc = gameData.ai.script_offsets[0x2e];
+    w.entities[0].y = 8000;
+    drake.active = 1;
+    drake.hp = 100;
+    drake.speed = 1200;
+    drake.pitch = 0x2000; // steep nose-down dive
+    drake.maneuverState = 1; // attack maneuver
+    drake.scriptPc = gameData.ai.script_offsets[0x2e]; // idle so pitch change is purely from floor guard
+    drake.y = w.terrain.sampleGroundY(drake.x, drake.z) + 65;
+
+    for (let t = 0; t < 20; t++) {
+      engine.stepOneTick(emptyControlInput());
+      expect(drake.agl).toBeGreaterThanOrEqual(60);
+    }
+    expect(drake.pitch).toBeLessThan(0x2000);
+
+    // 3. Dying creature (SYS_FALLING_OR_DYING 0x000E) falls below AGL 0 and despawns cleanly
+    drake.hp = 0;
+    drake.animFrame = 8;
+    drake.maneuverState = 6;
+    drake.scriptPc = 0x000e;
+    drake.y = w.terrain.sampleGroundY(drake.x, drake.z) + 20;
+    for (let t = 0; t < 80 && drake.active !== 0; t++) {
+      engine.stepOneTick(emptyControlInput());
+    }
+    expect(drake.active).toBe(0);
+
+    // 4. Silver-paralyzed creature (SYS_PARALYZED_GAS 0x0020) also falls below AGL 0 and despawns cleanly
+    const drake2 = w.entities[4];
+    drake2.active = 1;
+    drake2.hp = 100;
+    drake2.animFrame = 0;
+    drake2.maneuverState = 4;
+    drake2.scriptPc = 0x0020;
+    drake2.pitch = 0;
+    drake2.speed = 1000;
+    drake2.y = w.terrain.sampleGroundY(drake2.x, drake2.z) + 20;
+    for (let t = 0; t < 160 && drake2.active !== 0; t++) {
+      engine.stepOneTick(emptyControlInput());
+    }
+    expect(drake2.active).toBe(0);
+    expect(w.statusMsgId).toBe(41); // "ENEMY HAS CRASHED!"
+  });
 });

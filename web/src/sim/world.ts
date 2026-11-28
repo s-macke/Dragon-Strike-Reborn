@@ -497,10 +497,17 @@ export function createWorld(
     }
   }
 
-  // Compute initial AGL
+  // Compute initial AGL (and lift any underground/ground-clipping AI creature spawns such as M15 Vingaard Run)
   for (const ent of entities) {
     if (ent.active) {
-      ent.agl = Math.round(ent.y - terrain.sampleGroundY(ent.x, ent.z));
+      const groundY = terrain.sampleGroundY(ent.x, ent.z);
+      if (ent.slot >= 2 && ent.typeId < 30) {
+        const minSpawnY = groundY + (ent.speed > 0 ? 60 : 40);
+        if (ent.y < minSpawnY) {
+          ent.y = minSpawnY;
+        }
+      }
+      ent.agl = Math.round(ent.y - groundY);
     }
   }
 
