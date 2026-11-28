@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Instructions and references for AI agents working on **dstrike-reborn** — a clean-room reverse-engineering and modern reimplementation project for *DragonStrike* (1990, Westwood Associates / SSI, MS-DOS v1.1).
+Instructions and references for AI agents working on **dstrike-reborn** — a reverse-engineering and modern WebGL2 reimplementation project for *DragonStrike* (1990, Westwood Associates / SSI, MS-DOS v1.1).
 
 ## Repository Layout
 

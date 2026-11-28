@@ -59,12 +59,11 @@ export function promptForLocalDosFiles(appRoot: HTMLElement): Promise<Map<string
       <div class="camp-shell camp-title-shell">
         <div class="camp-header">
           <h2>DRAGONSTRIKE REBORN</h2>
-          <span class="camp-badge">Zero-Install Browser Engine · Clean-Room Edition</span>
+          <span class="camp-badge">Browser Engine · Local DOS Asset Loader</span>
         </div>
 
         <p class="camp-desc">
-          This web client contains <b>no copyrighted SSI / Westwood binaries</b>. To take flight directly in your browser,
-          provide your own legal copy of the original <b>MS-DOS DragonStrike v1.1</b> game files (either the folder or a <code>.zip</code> archive).
+          To launch directly in your browser, select your <b>MS-DOS DragonStrike v1.1</b> game folder or <code>.zip</code> archive.
         </p>
 
         <div class="loader-dropzone" tabindex="0">

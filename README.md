@@ -14,9 +14,7 @@
   <em><a href="docs/media/dragonstrike_reborn_promo.mp4">Download / Watch full 30s 1280×720 HD MP4 (silent)</a></em>
 </p>
 
-A clean-room reverse-engineering and modern web reimplementation of ***DragonStrike*** (1990, Westwood Associates / SSI, MS-DOS v1.1) — the classic AD&D Dragonlance dragon-riding flight combat game.
-
-> **Asset Notice**: This repository contains **zero** copyrighted game binaries or data files from *DragonStrike*. You must supply your own legal copy of the original MS-DOS *DragonStrike* v1.1 files in a local `data/` directory.
+An open-source reverse-engineering and modern WebGL2 browser reimplementation of ***DragonStrike*** (1990, Westwood Associates / SSI, MS-DOS v1.1) — the classic AD&D Dragonlance dragon-riding flight combat game.
 
 ---
 
@@ -44,7 +42,6 @@ A clean-room reverse-engineering and modern web reimplementation of ***DragonStr
 ## Quick Start
 
 ### Prerequisites
-- Original MS-DOS *DragonStrike* v1.1 files placed in `./data/` (read-only; never modified)
 - **Python 3** with `Pillow` (`pip install pillow`)
 - **Node.js 20+** and **pnpm**
 
@@ -52,7 +49,7 @@ A clean-room reverse-engineering and modern web reimplementation of ***DragonStr
 ```bash
 python3 tools/export_web_assets.py
 ```
-This reads `./data/` and generates the local (gitignored) bundle under `web/public/assets/`.
+This reads the included original MS-DOS v1.1 files from `./data/` (read-only) and generates the web bundle under `web/public/assets/`.
 
 ### 2. Install & Run the Web Client
 ```bash
@@ -108,9 +105,10 @@ pnpm run build
 
 ## Repository Layout
 
+- [`data/`](data/) — Original MS-DOS *DragonStrike* v1.1 game files (treated as immutable source assets).
 - [`docs/`](docs/README.md) — Verified reverse-engineering specifications for every file format, coordinate system, terrain renderer, flight physics, AD&D combat, 55-opcode AI VM, [design spec](docs/design-spec.md), and [roadmap](docs/roadmap.md).
 - [`tools/`](tools/) — Self-contained Python extractors, verification tools, and `export_web_assets.py`.
-- [`web/`](web/) — Clean-room TypeScript + Three.js WebGL2 client, deterministic `36.413 Hz` simulation engine, offline WebAudio, and Vitest test suite.
+- [`web/`](web/) — TypeScript + Three.js WebGL2 client, deterministic `36.413 Hz` simulation engine, offline WebAudio, and Vitest test suite.
 - [`re/scripts/`](re/scripts/) — Reproducible Ghidra headless analysis helper scripts (no binary dumps or databases committed).
 
 ---

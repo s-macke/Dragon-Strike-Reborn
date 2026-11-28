@@ -12,7 +12,7 @@ import type {
 } from "./types";
 
 /**
- * Pure TypeScript clean-room decoders for original MS-DOS DragonStrike v1.1 files.
+ * Pure TypeScript decoders for original MS-DOS DragonStrike v1.1 files.
  * Byte-for-byte port of tools/export_web_assets.py and sibling extractors.
  * Runs in both browser (Milestone 4 zero-install loader) and Node/Vitest.
  */

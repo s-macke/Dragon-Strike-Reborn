@@ -27,6 +27,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Export web assets from data/
+        run: |
+          pip install --quiet pillow
+          python3 tools/export_web_assets.py
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:

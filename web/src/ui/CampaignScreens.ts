@@ -82,7 +82,7 @@ export class CampaignScreens {
           <img class="camp-hero-img" src="${this.assets.getImageUrl("screens/TITLESN.png")}" alt="DragonStrike" />
           <div class="camp-hero-caption">
             <h1>DRAGONSTRIKE REBORN</h1>
-            <p>AD&amp;D Dragonlance · Clean-Room 36.413 Hz Engine</p>
+            <p>AD&amp;D Dragonlance · 36.413 Hz WebGL2 Engine</p>
           </div>
         </div>
 
