@@ -32,7 +32,8 @@ An open-source reverse-engineering and modern WebGL2 browser reimplementation of
   - Full AD&D 2e combat rules: couched Dragonlance (`mount_HP + rider_HP + 4`), Knight's Broadsword, claw/bite/gore/wyvern sting, breath weapons with saving throws & elemental immunities, Death Dragon immunities, Bronze Repulsion Gas, Silver Paralyzing Gas, dismounting & Ring of Featherfall, and Keoghtom's Ointment.
   - Complete 55-opcode AI scripting VM executing all 77 mission & creature scripts directly from `MAIN.EXE`, with an AI terrain-floor clearance guard so living dragons climb over mountain ridges instead of clipping underground (while dying and Silver-paralyzed foes still crash as in DOS).
 - **Dual HD & Classic Retro Rendering** (`web/src/render/`):
-  - **HD Widescreen Saddle View**: Full `64×64` faceted terrain (`15,876` triangles) with true 3D surface-normal shading across the original 3-band `TERRAIN.COL` ramps, subtle facet ridge creases, atmospheric canyon depth fog, perspective couched Dragonlance (`VGA.EXE:0x0EC4`), bottom-flush flapping dragon wings & banking/roaring head (`MOUNT0..2.CMP`), and carved Solamnic saddle console with arcane Crystal Ball & sculpted 4-way compass.
+  - **HD landscapes** use the original `64×64` heightfield (`15,876` triangles). Slope and elevation shape the grasslands, sandstone, dry plains, ice and marsh. Each theme has its own sky and distance haze. Clouds and water move with the simulation and stop when you pause.
+  - **HD widescreen saddle view** includes the perspective couched Dragonlance (`VGA.EXE:0x0EC4`), flapping wings and banking dragon head (`MOUNT0..2.CMP`), and a carved Solamnic saddle console with Crystal Ball and four-way compass.
   - **1-Key Classic Retro Mode (`R`)**: Instant toggle to `320×200` 4:3 `SCREEN.CMP` DOS cockpit with authentic `VGA.EXE` byte-offset terrain shading.
   - **View Toggles**: 4-way saddle look (`F1–F4` with side wings & rear tail), 3rd-person Chase Cam (`V`), and 2D `DRAKE*88` sprites ↔ 3D `MATH.EXE` polygon dragons (`P`).
 - **100% Offline WebAudio**:
@@ -47,21 +48,20 @@ An open-source reverse-engineering and modern WebGL2 browser reimplementation of
 - **Python 3** with `Pillow` (`pip install pillow`)
 - **Node.js 20+** and **pnpm**
 
-### 1. Export Web Assets from `data/`
-```bash
-python3 tools/export_web_assets.py
-```
-This reads the included original MS-DOS v1.1 files from `./data/` (read-only) and generates the web bundle under `web/public/assets/`.
+### 1. Start the game
+From the repository root, run
 
-### 2. Install & Run the Web Client
 ```bash
-cd web
-pnpm install
-pnpm dev
+./run.sh
 ```
-Open **`http://localhost:5173/`** in your browser.
 
-### 3. Run Verification Checks
+Open [localhost:5173](http://localhost:5173/) on this computer. From another device, use the **Network** URL printed by Vite or the computer's hostname on port `5173`. Press `Ctrl+C` to stop the server.
+
+The development server listens on all IPv4 interfaces and accepts every hostname. Use `./run.sh --host 127.0.0.1` to listen only on this computer. Allowing all hostnames can expose source files through [DNS rebinding](https://vite.dev/config/server-options#server-allowedhosts).
+
+On first launch the script exports the read-only DOS files from `data/` into `web/public/assets/` and installs the web dependencies. To refresh existing assets manually, run `python3 tools/export_web_assets.py`.
+
+### 2. Run Verification Checks
 ```bash
 cd web
 pnpm run typecheck
@@ -121,5 +121,5 @@ See [docs/roadmap.md](docs/roadmap.md) and [docs/design-spec.md](docs/design-spe
 - **Phase 1 & 2** — Complete asset format & core engine reverse-engineering *(Done)*
 - **Milestone 1** — Playable HD + Retro vertical slice across all 24 missions *(Done)*
 - **Milestone 2** — Full Story Campaign: Title Screen, Story & Mission Select, Briefings (`BRIEFA–U.CMP`), Map of Krynn, Awards, Knighthood Promotions, Endings & Saves *(Done)*
-- **Milestone 3** — Visual & Audio polish (3D normal-shaded terrain & ridge creases, incoming `SHAPES.CMP` archer arrows, AI terrain-floor clearance guard, lighting/VFX & audio upgrades) *(In Progress)*
+- **Milestone 3** — Visual & Audio polish (HD terrain, sky and fog, incoming `SHAPES.CMP` archer arrows, AI terrain-floor clearance guard, lighting/VFX & audio upgrades) *(In Progress)*
 - **Milestone 4** — Zero-install browser runtime `data/` folder / `.zip` loader with IndexedDB caching (`LocalDataAssetSource`) for GitHub Pages *(Done)*

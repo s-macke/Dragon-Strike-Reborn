@@ -25,7 +25,7 @@ Agreed design baseline from the `/grill-me` architecture alignment session, buil
 ## 4. Visual Rendering & Modes
 - **HD Widescreen Mode (Default)**:
   - Full-screen widescreen 3D viewport with crisp floating/docked HUD (Crystal Ball radar, compass, speed/stamina/breath/HP gauges, lance aiming reticle, status messages, and dragon mount neck overlay).
-  - **Terrain**: Full `64 × 64` mission heightmap (`KRYNN.CMP` `& 0x3F`, sea level `15`) rendered with matching mission sky/water horizon fog and crisp flat-shaded `TERRAIN.COL` elevation/slope facets using the **intended word-indexed Lambertian shading table** (`VGA.EXE CS:0x1DDE`).
+  - **Terrain and sky** share a horizon color for each of the five `TERRAIN.COL` themes. Both modes use the full `64 × 64` mission heightmap (`KRYNN.CMP` `& 0x3F`, sea level `15`). HD shades each facet by slope and elevation, with surface patterns anchored in world coordinates. Cloud drift and water ripples follow the interpolated simulation clock.
   - **Entities**: Crisp 2D animated billboard sprites (`DRAKE*.CMP` + chromatic recolors) by default for creatures (`0..12`), with a live toggle to `MATH.EXE` 3D polygon dragon models; all structures (`60..79`) use `MATH.EXE` 3D polygon models (with intact/destroyed variants).
 - **Classic Retro Mode (1-Key Toggle)**:
   - Renders into an authentic `320 × 200` (`4:3` aspect-corrected, nearest-neighbor) framebuffer using the original `SCREEN.CMP` cockpit border (`224 × 96` 3D window), `DF.FNT` bitmap font, and DOS `VGA.EXE` byte-offset terrain shading quirk.

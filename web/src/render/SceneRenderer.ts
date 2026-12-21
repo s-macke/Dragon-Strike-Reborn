@@ -4,6 +4,7 @@ import type { GameData, ModelsBundle } from "../assets/types";
 import { BAM16_TO_RAD } from "../sim/math";
 import type { EntityPoseSnapshot, WorldState } from "../sim/world";
 import { dosAnglesToThreeQuat, dosWorldToThreePos, lerpBam16S, lerpBam16U, lerpNum } from "./coords";
+import { HdLandscape } from "./HdLandscape";
 import { ModelBuilder } from "./ModelBuilder";
 import { RetroCompositor } from "./RetroCompositor";
 import { SpriteEntities } from "./SpriteEntities";
@@ -23,6 +24,8 @@ export class SceneRenderer {
   private readonly container: HTMLElement;
   private readonly gameData: GameData;
   private readonly modelBuilder: ModelBuilder;
+  private readonly landscape = new HdLandscape();
+  private readonly retroFog = new THREE.Fog(0, 10000, 105000);
   private terrainMesh: TerrainMesh | null = null;
 
   retroMode = false;
@@ -52,6 +55,7 @@ export class SceneRenderer {
     container.appendChild(this.retroCompositor.canvas);
 
     this.scene = new THREE.Scene();
+    this.scene.add(this.landscape.sky);
 
     // Directional sun + balanced ambient lighting for crisp 3D structures & dragons without overexposure
     const ambient = new THREE.AmbientLight(0xdce6f5, 0.48);
@@ -83,23 +87,28 @@ export class SceneRenderer {
     }
 
     this.terrainMesh = new TerrainMesh(world.terrain, this.gameData, world.missionId);
-    this.terrainMesh.setRetroShading(this.retroMode);
     this.scene.add(this.terrainMesh.group);
 
+    this.landscape.setMission(this.gameData, world.missionId);
     const skyIdx = this.gameData.mission_sky_colors[world.missionId] ?? 11;
     const skyRgb = this.gameData.pal0[skyIdx] ?? [96, 160, 224];
-    const skyColor = new THREE.Color().setRGB(skyRgb[0] / 255, skyRgb[1] / 255, skyRgb[2] / 255, THREE.SRGBColorSpace);
-    this.scene.background = skyColor;
-    // Start subtle atmospheric depth fog closer (10k..105k) so foreground canyon ridges pop cleanly against distant mountains!
-    this.scene.fog = new THREE.Fog(skyColor, 10000, 105000);
+    this.retroFog.color.setRGB(skyRgb[0] / 255, skyRgb[1] / 255, skyRgb[2] / 255, THREE.SRGBColorSpace);
+    this.applyLandscape();
     this.chaseInit = false;
+  }
+
+  private applyLandscape(): void {
+    this.landscape.sky.visible = !this.retroMode;
+    this.terrainMesh?.setHdMaterial(this.retroMode ? null : this.landscape.ground);
+    this.scene.fog = this.retroMode ? this.retroFog : this.landscape.fog;
+    this.scene.background = this.scene.fog.color;
   }
 
   setRetroMode(enabled: boolean): void {
     this.retroMode = enabled;
     this.renderer.domElement.style.display = enabled ? "none" : "block";
     this.retroCompositor.setVisible(enabled);
-    this.terrainMesh?.setRetroShading(enabled);
+    this.applyLandscape();
     this.onResize();
   }
 
@@ -191,6 +200,7 @@ export class SceneRenderer {
 
       this.retroCompositor.composite(this.renderer, world);
     } else {
+      this.landscape.setTime(world.tickCount, alpha);
       const w = this.container.clientWidth || window.innerWidth;
       const h = Math.max(1, this.container.clientHeight || window.innerHeight);
       if (Math.abs(this.camera.aspect - w / h) > 0.001) {
@@ -205,6 +215,7 @@ export class SceneRenderer {
   dispose(): void {
     window.removeEventListener("resize", this.onResize);
     this.terrainMesh?.dispose();
+    this.landscape.dispose();
     this.retroCompositor.dispose();
     this.renderer.dispose();
   }
